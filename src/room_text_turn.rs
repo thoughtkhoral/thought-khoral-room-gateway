@@ -266,11 +266,18 @@ impl TextTurnStore {
         Ok(input.map(|input| Claim { token, input }))
     }
 
-    pub async fn view(&self, actor: &Actor, room: Uuid, task: Uuid) -> Result<Value, Error> {
+    pub fn admission(&self, actor: &Actor, room: Uuid) -> Result<Value, Error> {
         self.check_admission(room, actor.id)?;
         if actor.role != ActorRole::Human || actor.expires_at <= Utc::now().timestamp() {
             return Err(Error::Forbidden);
         }
+        Ok(
+            json!({"profileVersion":PROFILE,"roomId":room,"agentId":PI_AGENT_ID,"displayName":"Pi Agent"}),
+        )
+    }
+
+    pub async fn view(&self, actor: &Actor, room: Uuid, task: Uuid) -> Result<Value, Error> {
+        self.admission(actor, room)?;
         let row = sqlx::query(
             "SELECT CASE WHEN state IN ('reserved','running') AND expires_at<=CURRENT_TIMESTAMP
                     THEN 'expired' ELSE state END AS state, trigger_event_id, reply_event_id,

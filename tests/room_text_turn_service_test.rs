@@ -180,3 +180,30 @@ async fn pi_workload_is_distinct_and_result_is_lease_bound() {
     assert_eq!(view["state"], "completed");
     assert!(view.get("leaseToken").is_none() && view.get("input").is_none());
 }
+
+#[tokio::test]
+async fn admission_is_visible_only_to_a_human_in_the_configured_fixture_room() {
+    let server = TestServer::start_isolated().await;
+    let room = Uuid::new_v4();
+    let actor = Uuid::new_v4();
+    let path = format!("/api/room-text-turns/v1/rooms/{room}/admission");
+    let human = server.token(actor, "human");
+    assert_eq!(call(&server, "GET", &path, &human, None, None).await.0, 403);
+    server
+        .state
+        .configure_text_turns(Some(Admission::new(room, [actor])))
+        .await;
+    assert_eq!(
+        call(&server, "GET", &path, &human, None, None).await,
+        (
+            200,
+            json!({"profileVersion":PROFILE,"roomId":room,"agentId":PI_AGENT_ID,"displayName":"Pi Agent"})
+        )
+    );
+    for token in [
+        server.token(actor, "agent"),
+        server.token(Uuid::new_v4(), "human"),
+    ] {
+        assert_eq!(call(&server, "GET", &path, &token, None, None).await.0, 403);
+    }
+}

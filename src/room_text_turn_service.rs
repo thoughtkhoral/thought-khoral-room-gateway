@@ -25,6 +25,7 @@ const LEASE_HEADER: &str = "x-thought-khoral-lease-token";
 pub(crate) fn routes(state: GatewayState) -> Router<GatewayState> {
     let browser = Router::new()
         .route("/turns", post(submit))
+        .route("/rooms/{room}/admission", get(admission))
         .route("/rooms/{room}/tasks/{task}", get(task_view))
         .layer(middleware::from_fn_with_state(state.clone(), browser_auth));
     let worker = Router::new()
@@ -160,6 +161,21 @@ async fn submit(
         state.publish(prompt);
     }
     Ok((StatusCode::ACCEPTED, Json(reserved.accepted)))
+}
+
+async fn admission(
+    State(state): State<GatewayState>,
+    Extension(actor): Extension<Actor>,
+    Path(room): Path<String>,
+    request: Request,
+) -> Result<Json<Value>, Error> {
+    no_query(&request)?;
+    Ok(Json(
+        state
+            .text_turns()
+            .await
+            .admission(&actor, canonical_uuid(&room)?)?,
+    ))
 }
 
 async fn task_view(
