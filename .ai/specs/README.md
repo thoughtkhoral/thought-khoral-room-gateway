@@ -1,5 +1,19 @@
 # ThoughtKhoral room gateway specifications
 
+## Pi room text-turn candidate
+
+The local `pi-room-broker` candidate owns Pi fixture-room admission, the
+public transcript snapshot, durable task reservations and the shared reply.
+Migration `0008_room_text_turns.sql` backs the task ledger. Sixty broker
+tests passed against a disposable migrated database at `bbcd411`.
+
+The browser API exposes admission, submission and task view. Only authorized
+fixture humans can reserve turns. Internal claims and results require
+distinct workload identity and lease binding. The broker excludes targeted
+and cross-room entries before handing the transcript to the mediator.
+[Broker service](../../src/room_text_turn_service.rs)
+[Workspace source and acceptance map](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md)
+
 ## Current workspace state — 2026-11-20
 
 Released-v1.1 defaults consumption is implemented and reviewed at local source `673294e66fed2b6e98d73e08cfe4a23a0e5e4d48`. It preserves both historical vendors and the dependency lock; full isolated-database verification passed 160 tests with one intentional external-agent ignore. This is component-source evidence, not assembled-stack/browser/provider acceptance.

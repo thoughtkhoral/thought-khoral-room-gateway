@@ -1,5 +1,13 @@
 # ThoughtKhoral room gateway
 
+## Implementation status
+
+The `pi-room-broker` candidate admits only configured fixture humans, freezes
+public context and persists one shared Pi reply per accepted turn. The
+browser API lives under `/api/room-text-turns/v1`. Its verified source
+`bbcd411` passed 60 tests against disposable PostgreSQL with migration 0008.
+[Project specifications](.ai/specs/README.md#pi-room-text-turn-candidate) · [Documentation index](docs/README.md)
+
 [Project documentation](docs/README.md) · [Documentation requirements](.ai/specs/what/public-documentation.md)
 
 ## Current workspace context — 2026-11-20
