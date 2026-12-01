@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/thoughtkhoral/thought-khoral-contracts/schemas/room-text-turn-v1/profile.schema.json",
+  "title": "ThoughtKhoral room text turn v1",
+  "$defs": {
+    "profile": { "const": "thought-khoral.room-text-turn.v1" },
+    "uuid": { "type": "string", "format": "uuid", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "agent": { "const": "74686f75-6768-746b-686f-72616c000005" },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "sequence": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "submit": {
+      "type": "object",
+      "properties": {
+        "profileVersion": { "$ref": "#/$defs/profile" },
+        "roomId": { "$ref": "#/$defs/uuid" },
+        "requestId": { "$ref": "#/$defs/uuid" },
+        "agentId": { "$ref": "#/$defs/agent" },
+        "delivery": { "const": "room" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 8000, "pattern": "\\S" }
+      },
+      "required": ["profileVersion", "roomId", "requestId", "agentId", "delivery", "text"],
+      "additionalProperties": false
+    },
+    "accepted": {
+      "type": "object",
+      "properties": {
+        "profileVersion": { "$ref": "#/$defs/profile" },
+        "roomId": { "$ref": "#/$defs/uuid" },
+        "agentId": { "$ref": "#/$defs/agent" },
+        "taskId": { "$ref": "#/$defs/uuid" },
+        "triggerEventId": { "$ref": "#/$defs/uuid" }
+      },
+      "required": ["profileVersion", "roomId", "agentId", "taskId", "triggerEventId"],
+      "additionalProperties": false
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "eventId": { "$ref": "#/$defs/uuid" },
+        "sequence": { "$ref": "#/$defs/sequence" },
+        "authorId": { "$ref": "#/$defs/uuid" },
+        "authorRole": { "enum": ["human", "agent"] },
+        "displayName": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 65536 }
+      },
+      "required": ["eventId", "sequence", "authorId", "authorRole", "text"],
+      "additionalProperties": false
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "decisionId": { "$ref": "#/$defs/uuid" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 65536 },
+        "summary": { "type": "string", "maxLength": 65536 },
+        "sourceEventIds": { "type": "array", "maxItems": 256, "uniqueItems": true, "items": { "$ref": "#/$defs/uuid" } }
+      },
+      "required": ["decisionId", "title", "summary", "sourceEventIds"],
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "profileVersion": { "$ref": "#/$defs/profile" },
+        "roomId": { "$ref": "#/$defs/uuid" },
+        "agentId": { "$ref": "#/$defs/agent" },
+        "taskId": { "$ref": "#/$defs/uuid" },
+        "triggerEventId": { "$ref": "#/$defs/uuid" },
+        "requesterId": { "$ref": "#/$defs/uuid" },
+        "contextDigest": { "$ref": "#/$defs/digest" },
+        "revision": { "$ref": "#/$defs/sequence" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "entries": { "type": "array", "minItems": 1, "maxItems": 256, "items": { "$ref": "#/$defs/entry" } },
+        "decisions": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/decision" } }
+      },
+      "required": ["profileVersion", "roomId", "agentId", "taskId", "triggerEventId", "requesterId", "contextDigest", "revision", "expiresAt", "entries", "decisions"],
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "properties": {
+        "profileVersion": { "$ref": "#/$defs/profile" },
+        "roomId": { "$ref": "#/$defs/uuid" },
+        "agentId": { "$ref": "#/$defs/agent" },
+        "taskId": { "$ref": "#/$defs/uuid" },
+        "contextDigest": { "$ref": "#/$defs/digest" },
+        "status": { "enum": ["completed", "failed"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 8000, "pattern": "\\S" },
+        "code": { "enum": ["provider_unavailable", "invalid_response", "interrupted", "timeout"] }
+      },
+      "required": ["profileVersion", "roomId", "agentId", "taskId", "contextDigest", "status"],
+      "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "status": { "const": "completed" }, "code": false, "text": true }, "required": ["text"] },
+        { "properties": { "status": { "const": "failed" }, "text": false, "code": true }, "required": ["code"] }
+      ]
+    }
+  }
+}
