@@ -1,5 +1,12 @@
 # ThoughtKhoral room gateway specifications
 
+## Current applicability
+
+The released Codex broker is integrated. The Pi fixture admission and
+durable text-turn APIs are on local branch `pi-room-broker`. Migration 0008
+belongs to that candidate.
+[Workspace source and acceptance map](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md)
+
 ## Current workspace state — 2026-11-20
 
 Released-v1.1 defaults consumption is implemented and reviewed at local source `673294e66fed2b6e98d73e08cfe4a23a0e5e4d48`. It preserves both historical vendors and the dependency lock; full isolated-database verification passed 160 tests with one intentional external-agent ignore. This is component-source evidence, not assembled-stack/browser/provider acceptance.

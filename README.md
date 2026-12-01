@@ -1,5 +1,12 @@
 # ThoughtKhoral room gateway
 
+## Implementation status
+
+The canonical broker contains the released Codex conversation consumer and
+the retained room interface. The Pi admission and text-turn ledger are on the
+local `pi-room-broker` candidate.
+[Project specifications](.ai/specs/README.md#current-applicability) · [Documentation index](docs/README.md)
+
 [Project documentation](docs/README.md) · [Documentation requirements](.ai/specs/what/public-documentation.md)
 
 ## Current workspace context — 2026-11-20
