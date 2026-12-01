@@ -55,6 +55,7 @@ pub enum Error {
     Busy,
     Expired,
     ContextTooLarge,
+    NotFound,
     Context(ConversationError),
     Store(StoreError),
     Database(sqlx::Error),
@@ -73,6 +74,7 @@ impl From<sqlx::Error> for Error {
 }
 
 /// Admission for the dedicated fixture room and exact authenticated human IDs.
+#[derive(Clone, Debug)]
 pub struct Admission {
     room: Uuid,
     humans: HashSet<Uuid>,
@@ -84,6 +86,27 @@ impl Admission {
             room,
             humans: humans.into_iter().collect(),
         }
+    }
+
+    pub(crate) fn parse(input: &str) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Config {
+            room_id: Uuid,
+            human_ids: Vec<Uuid>,
+        }
+        let config: Config = serde_json::from_str(input).ok()?;
+        let count = config.human_ids.len();
+        let admission = Self::new(config.room_id, config.human_ids);
+        if count == 0
+            || count > 32
+            || admission.humans.len() != count
+            || admission.room.is_nil()
+            || admission.humans.contains(&Uuid::nil())
+        {
+            return None;
+        }
+        Some(admission)
     }
 }
 
@@ -241,6 +264,53 @@ impl TextTurnStore {
         .await?;
         tx.commit().await?;
         Ok(input.map(|input| Claim { token, input }))
+    }
+
+    pub async fn view(&self, actor: &Actor, room: Uuid, task: Uuid) -> Result<Value, Error> {
+        self.check_admission(room, actor.id)?;
+        if actor.role != ActorRole::Human || actor.expires_at <= Utc::now().timestamp() {
+            return Err(Error::Forbidden);
+        }
+        let row = sqlx::query(
+            "SELECT CASE WHEN state IN ('reserved','running') AND expires_at<=CURRENT_TIMESTAMP
+                    THEN 'expired' ELSE state END AS state, trigger_event_id, reply_event_id,
+                    result->>'code' AS failure
+             FROM room_text_turns WHERE room_id=$1 AND task_id=$2",
+        )
+        .bind(room)
+        .bind(task)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::NotFound)?;
+        Ok(json!({
+            "profileVersion":PROFILE, "roomId":room, "taskId":task, "agentId":PI_AGENT_ID,
+            "state": row.get::<String,_>("state"),
+            "triggerEventId": row.get::<Uuid,_>("trigger_event_id"),
+            "replyEventId": row.get::<Option<Uuid>,_>("reply_event_id"),
+            "failure": row.get::<Option<String>,_>("failure"),
+        }))
+    }
+
+    pub async fn authority(&self, task: Uuid, token: Uuid) -> Result<(), Error> {
+        let room = self.admission.as_ref().ok_or(Error::Forbidden)?.room;
+        let row = sqlx::query(
+            "SELECT requester_id, state, expires_at FROM room_text_turns
+             WHERE room_id=$1 AND task_id=$2 AND lease_token=$3",
+        )
+        .bind(room)
+        .bind(task)
+        .bind(token)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::Forbidden)?;
+        self.check_admission(room, row.get("requester_id"))?;
+        if row.get::<chrono::DateTime<Utc>, _>("expires_at") <= Utc::now() {
+            return Err(Error::Expired);
+        }
+        if row.get::<&str, _>("state") != "running" {
+            return Err(Error::Conflict);
+        }
+        Ok(())
     }
 
     pub async fn complete(

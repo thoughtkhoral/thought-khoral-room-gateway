@@ -40,6 +40,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     state
         .configure_conversations(config.conversation_policy, catalog)
         .await?;
+    state.configure_text_turns(config.text_turn_admission).await;
     axum::serve(listener, app(state)).await?;
     Ok(())
 }

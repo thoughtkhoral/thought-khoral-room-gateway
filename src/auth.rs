@@ -191,6 +191,19 @@ impl AuthValidator {
         &self,
         authorization: Option<&str>,
     ) -> Result<(), WorkloadAuthenticationError> {
+        self.authenticate_workload_bearer(
+            authorization,
+            AGENT_GATEWAY_AUDIENCE,
+            AGENT_GATEWAY_CLIENT_ID,
+        )
+    }
+
+    pub(crate) fn authenticate_workload_bearer(
+        &self,
+        authorization: Option<&str>,
+        audience: &str,
+        client: &str,
+    ) -> Result<(), WorkloadAuthenticationError> {
         let token = self
             .bearer_token(authorization)
             .ok_or(WorkloadAuthenticationError::Unauthenticated)?;
@@ -210,7 +223,7 @@ impl AuthValidator {
             .ok_or(WorkloadAuthenticationError::Unauthenticated)?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_issuer(&[&self.issuer]);
-        validation.set_audience(&[AGENT_GATEWAY_AUDIENCE]);
+        validation.set_audience(&[audience]);
         validation.set_required_spec_claims(&["exp", "iss", "aud", "sub", "iat"]);
         validation.leeway = 0;
         validation.reject_tokens_expiring_in_less_than = 1;
@@ -224,15 +237,13 @@ impl AuthValidator {
         // merely because Keycloak also includes a default resource such as
         // `account`. `azp` below still pins the issuing workload client.
         let has_expected_audience = match &claims.aud {
-            WorkloadAudience::One(audience) => audience == AGENT_GATEWAY_AUDIENCE,
-            WorkloadAudience::Many(audiences) => audiences
-                .iter()
-                .any(|audience| audience == AGENT_GATEWAY_AUDIENCE),
+            WorkloadAudience::One(value) => value == audience,
+            WorkloadAudience::Many(audiences) => audiences.iter().any(|value| value == audience),
         };
         if !has_expected_audience {
             return Err(WorkloadAuthenticationError::Unauthenticated);
         }
-        if claims.azp.as_deref() != Some(AGENT_GATEWAY_CLIENT_ID) {
+        if claims.azp.as_deref() != Some(client) {
             return Err(WorkloadAuthenticationError::Forbidden);
         }
         let issued_at = claims.iat.ok_or(WorkloadAuthenticationError::Forbidden)?;

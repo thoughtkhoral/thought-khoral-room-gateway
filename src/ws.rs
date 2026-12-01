@@ -31,6 +31,7 @@ pub fn app(state: GatewayState) -> Router {
         .route("/ws", get(websocket_upgrade))
         .merge(crate::agent_service::routes(state.clone()))
         .merge(crate::conversation_service::routes(state.clone()))
+        .merge(crate::room_text_turn_service::routes(state.clone()))
         .with_state(state)
 }
 

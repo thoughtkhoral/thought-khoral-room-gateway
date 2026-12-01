@@ -121,6 +121,7 @@ impl std::fmt::Display for WebSocketPolicyError {
 impl std::error::Error for WebSocketPolicyError {}
 
 struct GatewayStateInner {
+    text_turns: tokio::sync::RwLock<crate::room_text_turn::TextTurnStore>,
     conversations: tokio::sync::RwLock<crate::conversation_service::ConversationIntegration>,
     pool: PgPool,
     auth: AuthValidator,
@@ -479,6 +480,10 @@ impl GatewayState {
     ) -> Self {
         Self {
             inner: Arc::new(GatewayStateInner {
+                text_turns: tokio::sync::RwLock::new(crate::room_text_turn::TextTurnStore::new(
+                    pool.clone(),
+                    None,
+                )),
                 conversations: tokio::sync::RwLock::new(
                     crate::conversation_service::ConversationIntegration::disabled(pool.clone()),
                 ),
@@ -500,6 +505,10 @@ impl GatewayState {
     ) -> Self {
         Self {
             inner: Arc::new(GatewayStateInner {
+                text_turns: tokio::sync::RwLock::new(crate::room_text_turn::TextTurnStore::new(
+                    pool.clone(),
+                    None,
+                )),
                 conversations: tokio::sync::RwLock::new(
                     crate::conversation_service::ConversationIntegration::disabled(pool.clone()),
                 ),
@@ -511,6 +520,17 @@ impl GatewayState {
                 memory_engine: Some(memory_engine),
             }),
         }
+    }
+
+    pub async fn configure_text_turns(&self, admission: Option<crate::room_text_turn::Admission>) {
+        *self.inner.text_turns.write().await =
+            crate::room_text_turn::TextTurnStore::new(self.pool().clone(), admission);
+    }
+
+    pub(crate) async fn text_turns(
+        &self,
+    ) -> tokio::sync::RwLockReadGuard<'_, crate::room_text_turn::TextTurnStore> {
+        self.inner.text_turns.read().await
     }
 
     pub(crate) fn auth(&self) -> &AuthValidator {
