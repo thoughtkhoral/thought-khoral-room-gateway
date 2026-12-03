@@ -1,6 +1,6 @@
 # Room gateway documentation
 
-[Pi candidate scope and evidence](../.ai/specs/README.md#pi-room-text-turn-candidate)
+[Current project applicability](../.ai/specs/README.md#current-applicability) · [Pi candidate scope and evidence](../.ai/specs/README.md#pi-room-text-turn-candidate)
 
 This index is maintained from the [documentation requirements](../.ai/specs/what/public-documentation.md).
 Use the [repository README](../README.md) for prerequisites, valid commands and
