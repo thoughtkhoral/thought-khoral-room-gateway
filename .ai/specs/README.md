@@ -2,10 +2,22 @@
 
 ## Current applicability
 
-The released Codex broker is integrated. The Pi fixture admission and
-durable text-turn APIs are on local branch `pi-room-broker`. Migration 0008
-belongs to that candidate.
+The released Codex broker and retained room interface are integrated. This
+source tree also includes the opt-in Pi fixture-room admission and durable
+text-turn APIs. Migration `0008_room_text_turns.sql` defines the task ledger.
 [Workspace source and acceptance map](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md)
+
+## Pi room text-turn candidate
+
+The broker owns admission, the public transcript snapshot, durable task
+reservations and the shared reply. Sixty tests passed against a disposable
+migrated database on candidate commit `bbcd411`.
+
+The browser API exposes admission, submission and task view. Only authorized
+fixture humans can reserve turns. Internal claims and results require
+distinct workload identity and lease binding. The broker excludes targeted
+and cross-room entries before handing the transcript to the mediator.
+[Broker service](../../src/room_text_turn_service.rs)
 
 ## Current workspace state — 2026-11-20
 

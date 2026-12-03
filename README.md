@@ -3,8 +3,13 @@
 ## Implementation status
 
 The canonical broker contains the released Codex conversation consumer and
-the retained room interface. The Pi admission and text-turn ledger are on the
-local `pi-room-broker` candidate.
+the retained room interface. It also contains the opt-in Pi broker, which
+admits configured fixture humans, freezes public context and persists one
+shared reply per successful turn. The browser API uses
+`/api/room-text-turns/v1` and the workload API uses `/internal/room-text-turns/v1`.
+Apply migration `0008_room_text_turns.sql` to an existing database before
+enabling Pi with `THOUGHT_KHORAL_PI_ROOM_ADMISSION_JSON`. The original candidate
+`bbcd411` passed 60 tests against disposable PostgreSQL with migration 0008.
 [Project specifications](.ai/specs/README.md#current-applicability) · [Documentation index](docs/README.md)
 
 [Project documentation](docs/README.md) · [Documentation requirements](.ai/specs/what/public-documentation.md)

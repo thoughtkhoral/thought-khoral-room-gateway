@@ -11,6 +11,8 @@ pub mod error;
 pub mod facilitator;
 pub mod memory_engine_client;
 pub mod protocol;
+pub mod room_text_turn;
+mod room_text_turn_service;
 pub mod rooms;
 pub mod store;
 pub mod ws;

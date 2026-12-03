@@ -23,7 +23,7 @@ apply. Documentation cannot approve implementation, publication or activation.
 ## Acceptance criteria
 
 - Describe Pi fixture admission, browser and workload routes, broker-owned
-  transcript freezing and one persisted reply on the Pi candidate.
+  transcript freezing and one persisted reply per successful Pi turn.
   Distinguish migration 0008 availability from its application to any
   particular database.
 - Update applicable documentation specs and accepted evidence first, then
