@@ -18,6 +18,7 @@ pub struct GatewayConfig {
     pub memory_engine: Option<MemoryEngineClientConfig>,
     pub catalog_bridge_secret: Option<crate::catalog_bridge::CatalogBridgeSecret>,
     pub text_turn_admission: Option<crate::room_text_turn::Admission>,
+    pub room_skill_admissions: crate::room_skills::SkillAdmissions,
     pub conversation_policy: crate::conversation_store::ConversationPolicy,
 }
 
@@ -114,8 +115,16 @@ impl GatewayConfig {
                     .ok_or(ConfigError("THOUGHT_KHORAL_PI_ROOM_ADMISSION_JSON"))
             })
             .transpose()?;
+        let room_skill_admissions = lookup("THOUGHT_KHORAL_ROOM_SKILL_ADMISSIONS_JSON")
+            .map(|input| {
+                crate::room_skills::SkillAdmissions::parse(&input)
+                    .ok_or(ConfigError("THOUGHT_KHORAL_ROOM_SKILL_ADMISSIONS_JSON"))
+            })
+            .transpose()?
+            .unwrap_or_default();
         Ok(Self {
             text_turn_admission,
+            room_skill_admissions,
             catalog_bridge_secret,
             database_url: required(&lookup, "DATABASE_URL")?,
             listen_address: lookup("THOUGHT_KHORAL_LISTEN_ADDRESS")

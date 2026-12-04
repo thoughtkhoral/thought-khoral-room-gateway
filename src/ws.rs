@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     PRODUCT_NAME, SERVICE_NAME,
     auth::Actor,
-    protocol::{ROOM_V1, ROOM_V2, RpcError, ValidatedRequest, validate_request},
+    protocol::{ROOM_V1, ROOM_V2, RpcError, ValidatedRequest, validate_socket_request},
     rooms::{GatewayState, RoomBroadcast, RoomParticipant, event_visible_to},
     store::RoomEvent,
 };
@@ -95,7 +95,7 @@ async fn browser_authentication_session(mut socket: WebSocket, state: GatewaySta
                     Message::Text(text) => {
                         let raw = text.as_str();
                         let fallback_id = request_id_value(raw);
-                        match validate_request(raw) {
+                        match validate_socket_request(raw, socket_uses_v2(&socket)) {
                             Ok(ValidatedRequest::SessionAuthenticate(request)) => {
                                 let Some(actor) = state
                                     .auth()
@@ -334,7 +334,7 @@ async fn handle_message(
         .await;
         return false;
     }
-    let request = match validate_request(raw) {
+    let request = match validate_socket_request(raw, socket_uses_v2(socket)) {
         Ok(request) => request,
         Err(error) => {
             warn!(actor_id = %actor.id, error_code = error.code, "room request rejected");
@@ -418,6 +418,21 @@ async fn handle_message(
         return send_error(socket, response_id, error).await.is_ok();
     }
 
+    if let ValidatedRequest::SkillInvoke(request) = request {
+        return match state.invoke_room_skill(&actor, &request).await {
+            Ok(task_id) => send_value(
+                socket,
+                json!({ "jsonrpc": "2.0", "id": response_id, "result": { "taskId": task_id } }),
+            )
+            .await
+            .is_ok(),
+            Err(error) => {
+                log_rejection(&actor, room_id, application_request_id, &error);
+                send_error(socket, response_id, error).await.is_ok()
+            }
+        };
+    }
+
     match state.process(actor.clone(), request).await {
         Ok(processed) if processed.duplicate => {
             for event in processed.events {
@@ -471,8 +486,12 @@ async fn replay_in_order(
 }
 
 fn event_visible_on_socket(socket: &WebSocket, event: &RoomEvent, actor_id: Uuid) -> bool {
-    (event.contract_version() == ROOM_V1 || socket.protocol().is_some_and(|value| value == ROOM_V2))
+    (event.contract_version() == ROOM_V1 || socket_uses_v2(socket))
         && event_visible_to(event, actor_id)
+}
+
+fn socket_uses_v2(socket: &WebSocket) -> bool {
+    socket.protocol().is_some_and(|value| value == ROOM_V2)
 }
 
 fn log_rejection(actor: &Actor, room_id: Uuid, request_id: Uuid, error: &RpcError) {

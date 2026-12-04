@@ -59,8 +59,27 @@ envelope version emitted after persistence.
 Legacy sessions receive the v1 event projection. Live delivery, initial
 join, gap recovery and duplicate responses apply the same version and
 audience checks. Server cursors advance over filtered events so the next
-visible event keeps its original sequence. Task invocation, admission,
-and delegation execution follow in the next gateway slices.
+visible event keeps its original sequence.
+
+`agent.skill.invoke` requires a negotiated v2 connection, a joined human
+and an operator grant for that room, requester, agent and skill. The
+optional `THOUGHT_KHORAL_ROOM_SKILL_ADMISSIONS_JSON` is an array of records
+with `roomId`, `agentId`, `requesterIds` and `skills`. The gateway rejects
+overlapping grants for the same room, agent and requester. Each record
+requires distinct requesters and skills so different humans can receive
+different permissions for one agent.
+The absent configuration admits no invocations. The supported skills are
+`publish-brief`, `request-summary` and `summarize-context`.
+
+Each accepted request creates its v2 task row, room event and requester-bound
+idempotency record in one room transaction. It returns a receipt with the
+stored task ID. The room event records server acceptance time. An identical
+authorized retry returns the same receipt and
+does not broadcast again. The public request event contains the assigned
+agent and skill. The task row stores the input as UTF-8 bytes to preserve
+every valid wire string. The separate v2
+queue stays outside the retained dispatcher until the v2 worker path can
+enforce its own admission, context and completion rules.
 
 The gateway vendors the `thought-khoral-contracts` release `n2n-room-v1.0.3-slash-decisions` beneath
 `contracts/n2n.room.v1/`; it does not import the sibling repository or expose
