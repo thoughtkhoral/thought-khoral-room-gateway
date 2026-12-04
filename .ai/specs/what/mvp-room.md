@@ -70,3 +70,7 @@ integrate Cognee or other memory-engine runtimes in this process, or host
 external agent runtimes, A2A transport, or MCP services. Remote agent
 admission remains deferred; the local reference path is mediated by the
 separate agent gateway.
+
+## Multi-agent MVP extension
+
+Under [Decision 010](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/decisions/010-controlled-multi-agent-mvp.md), own room-scoped admission and authorization for multiple controlled agents. Include authorized prior agent output in the context for a human-invoked task. For explicit agent-to-agent requests, check both agents' authority for the task and scope the context for the receiving agent. Persist and replay the correlated request and outcome with agent attribution under the room's audience policy.
