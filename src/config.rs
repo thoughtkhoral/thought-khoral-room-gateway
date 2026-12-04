@@ -122,6 +122,12 @@ impl GatewayConfig {
             })
             .transpose()?
             .unwrap_or_default();
+        let room_skill_admissions = match lookup("THOUGHT_KHORAL_ROOM_SKILL_DELEGATION_JSON") {
+            Some(input) => room_skill_admissions
+                .with_delegations(&input)
+                .ok_or(ConfigError("THOUGHT_KHORAL_ROOM_SKILL_DELEGATION_JSON"))?,
+            None => room_skill_admissions,
+        };
         Ok(Self {
             text_turn_admission,
             room_skill_admissions,

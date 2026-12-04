@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
     http::{HeaderMap, StatusCode, header::CACHE_CONTROL},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     agent_service::LEASE_TOKEN_HEADER,
     conversation_context::canonical_context_bytes,
+    room_skills::SkillAdmissions,
     rooms::GatewayState,
     store::{
         AGENT_TASK_LEASE_DURATION, NewEvent, RoomEvent, StoreError, append_event_in_transaction,
@@ -33,6 +34,11 @@ pub(crate) fn routes() -> Router<GatewayState> {
             "/internal/v2/room-skill-tasks/{task_id}/context",
             get(context),
         )
+        .route(
+            "/internal/v2/room-skill-tasks/{task_id}/complete",
+            post(crate::room_skill_completion::complete)
+                .layer(DefaultBodyLimit::max(MAX_PACKET_BYTES)),
+        )
 }
 
 async fn claim(State(state): State<GatewayState>, Path(agent_id): Path<Uuid>) -> Response {
@@ -48,11 +54,7 @@ async fn context(
     Path(task_id): Path<Uuid>,
     headers: HeaderMap,
 ) -> Response {
-    let Some(token) = headers
-        .get(LEASE_TOKEN_HEADER)
-        .and_then(|header| header.to_str().ok())
-        .and_then(|token| Uuid::parse_str(token).ok())
-    else {
+    let Some(token) = lease_token(&headers) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match leased_packet(&state, task_id, token).await {
@@ -60,6 +62,10 @@ async fn context(
         Ok(None) => StatusCode::NOT_FOUND.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+pub(super) fn lease_token(headers: &HeaderMap) -> Option<Uuid> {
+    headers.get(LEASE_TOKEN_HEADER)?.to_str().ok()?.parse().ok()
 }
 
 fn packet_response(packet: Value) -> Response {
@@ -87,7 +93,7 @@ async fn claim_task(state: &GatewayState, agent_id: Uuid) -> Result<Option<Value
     };
     lock_room(&mut tx, room_id).await?;
     let Some(row) = sqlx::query(
-        "SELECT requester_id, agent_id, skill_id, input, context_revision FROM room_skill_tasks
+        "SELECT * FROM room_skill_tasks
          WHERE task_id = $1
            AND (state = 'queued' OR (state = 'running' AND lease_expires_at <= clock_timestamp()))
          FOR UPDATE",
@@ -99,7 +105,7 @@ async fn claim_task(state: &GatewayState, agent_id: Uuid) -> Result<Option<Value
         return Ok(None);
     };
     let task = Task::from_row(task_id, room_id, &row)?;
-    let allowed = admissions.allows(room_id, agent_id, task.requester_id, &task.skill_id);
+    let allowed = task.is_admitted(&mut tx, &admissions).await?;
     let lease_token = Uuid::new_v4();
     let issued_at: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(&mut *tx)
@@ -141,60 +147,104 @@ async fn leased_packet(
 ) -> Result<Option<Value>, StoreError> {
     let admissions = state.room_skill_admissions().await;
     let mut tx = state.pool().begin().await?;
-    let room_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT room_id FROM room_skill_tasks WHERE task_id = $1 AND state = 'running'
-           AND lease_token = $2 AND lease_expires_at > clock_timestamp()",
-    )
-    .bind(task_id)
-    .bind(lease_token)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(room_id) = room_id else {
+    let Some(lease) = lock_leased_task(&mut tx, task_id, lease_token, false).await? else {
         return Ok(None);
     };
-    lock_room(&mut tx, room_id).await?;
-    let Some(row) = sqlx::query(
-        "SELECT requester_id, agent_id, skill_id, input, context_revision, lease_expires_at
-         FROM room_skill_tasks WHERE task_id = $1 AND state = 'running'
-           AND lease_token = $2 AND lease_expires_at > clock_timestamp() FOR UPDATE",
-    )
-    .bind(task_id)
-    .bind(lease_token)
-    .fetch_optional(&mut *tx)
-    .await?
-    else {
-        return Ok(None);
-    };
-    let task = Task::from_row(task_id, room_id, &row)?;
-    if !admissions.allows(
-        task.room_id,
-        task.agent_id,
-        task.requester_id,
-        &task.skill_id,
-    ) {
-        let event = task.close_failed(&mut tx, "authorization_revoked").await?;
+    if !lease.task.is_admitted(&mut tx, &admissions).await? {
+        let event = lease
+            .task
+            .close_failed(&mut tx, "authorization_revoked")
+            .await?;
         tx.commit().await?;
         state.publish(event);
         return Ok(None);
     }
-    let expires_at = row.try_get("lease_expires_at")?;
-    let packet = task.packet(&mut tx, expires_at).await?;
+    let packet = lease.task.packet(&mut tx, lease.expires_at).await?;
     tx.commit().await?;
     Ok(packet.map(|packet| json!({"packet": packet, "leaseToken": lease_token})))
 }
 
-struct Task {
+pub(super) struct LeasedTask {
+    pub task: Task,
+    pub expires_at: DateTime<Utc>,
+    pub terminal: bool,
+}
+
+// Take the room lock before the task row so completion and dispatch share one lock order.
+pub(super) async fn lock_leased_task(
+    tx: &mut Transaction<'_, Postgres>,
     task_id: Uuid,
-    room_id: Uuid,
-    requester_id: Uuid,
-    agent_id: Uuid,
-    skill_id: String,
+    lease_token: Uuid,
+    include_terminal: bool,
+) -> Result<Option<LeasedTask>, StoreError> {
+    let room_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT room_id FROM room_skill_tasks WHERE task_id = $1 AND lease_token = $2",
+    )
+    .bind(task_id)
+    .bind(lease_token)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(room_id) = room_id else {
+        return Ok(None);
+    };
+    lock_room(tx, room_id).await?;
+    let Some(row) = sqlx::query(
+        "SELECT * FROM room_skill_tasks WHERE task_id = $1 AND lease_token = $2
+           AND ((state = 'running' AND lease_expires_at > clock_timestamp())
+                OR ($3 AND state IN ('succeeded', 'failed')))
+         FOR UPDATE",
+    )
+    .bind(task_id)
+    .bind(lease_token)
+    .bind(include_terminal)
+    .fetch_optional(&mut **tx)
+    .await?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(LeasedTask {
+        task: Task::from_row(task_id, room_id, &row)?,
+        expires_at: row.try_get("lease_expires_at")?,
+        terminal: row.try_get::<&str, _>("state")? != "running",
+    }))
+}
+
+#[derive(Clone, Copy)]
+struct TaskLink {
+    parent_id: Uuid,
+    request_id: Uuid,
+    source_id: Uuid,
+}
+
+impl TaskLink {
+    fn add_to(self, value: &mut Value) {
+        value["parentTaskId"] = json!(self.parent_id);
+        value["delegationRequestId"] = json!(self.request_id);
+        value["sourceEventId"] = json!(self.source_id);
+    }
+}
+
+pub(super) struct Task {
+    pub task_id: Uuid,
+    pub room_id: Uuid,
+    pub requester_id: Uuid,
+    pub agent_id: Uuid,
+    pub skill_id: String,
     input: String,
-    revision: i64,
+    pub revision: i64,
+    link: Option<TaskLink>,
 }
 
 impl Task {
     fn from_row(task_id: Uuid, room_id: Uuid, row: &PgRow) -> Result<Self, StoreError> {
+        let link = match row.try_get::<Option<Uuid>, _>("parent_task_id")? {
+            Some(parent_id) => Some(TaskLink {
+                parent_id,
+                request_id: row.try_get("delegation_request_id")?,
+                source_id: row.try_get("source_event_id")?,
+            }),
+            None => None,
+        };
         Ok(Self {
             task_id,
             room_id,
@@ -204,10 +254,52 @@ impl Task {
             input: String::from_utf8(row.try_get("input")?)
                 .map_err(|_| StoreError::InvalidAgentTask)?,
             revision: row.try_get("context_revision")?,
+            link,
         })
     }
 
-    async fn packet(
+    pub(super) fn is_root(&self) -> bool {
+        self.link.is_none()
+    }
+
+    pub(super) async fn is_admitted(
+        &self,
+        connection: &mut PgConnection,
+        admissions: &SkillAdmissions,
+    ) -> Result<bool, StoreError> {
+        if !admissions.allows(
+            self.room_id,
+            self.agent_id,
+            self.requester_id,
+            &self.skill_id,
+        ) {
+            return Ok(false);
+        }
+        let Some(link) = self.link else {
+            return Ok(true);
+        };
+        let source: Option<Uuid> = sqlx::query_scalar(
+            "SELECT agent_id FROM room_skill_tasks WHERE task_id = $1 AND room_id = $2
+               AND requester_id = $3 AND parent_task_id IS NULL
+               AND skill_id = 'request-summary' AND state = 'succeeded'",
+        )
+        .bind(link.parent_id)
+        .bind(self.room_id)
+        .bind(self.requester_id)
+        .fetch_optional(connection)
+        .await?;
+        Ok(source.is_some_and(|source| {
+            self.skill_id == "summarize-context"
+                && admissions.allows_delegation(
+                    self.room_id,
+                    self.requester_id,
+                    source,
+                    self.agent_id,
+                )
+        }))
+    }
+
+    pub(super) async fn packet(
         &self,
         connection: &mut PgConnection,
         expires_at: DateTime<Utc>,
@@ -228,6 +320,9 @@ impl Task {
             "contextRevision": self.revision, "issuedAt": expires_at - AGENT_TASK_LEASE_DURATION,
             "expiresAt": expires_at, "events": events,
         });
+        if let Some(link) = self.link {
+            link.add_to(&mut packet);
+        }
         let Ok(bytes) = canonical_context_bytes(&packet) else {
             return Ok(None);
         };
@@ -245,7 +340,9 @@ impl Task {
         let Ok(source_id) = Uuid::parse_str(&self.input) else {
             return Ok(None);
         };
-        if source_id.to_string() != self.input {
+        if source_id.to_string() != self.input
+            || self.link.is_some_and(|link| link.source_id != source_id)
+        {
             return Ok(None);
         }
         sqlx::query(
@@ -266,11 +363,23 @@ impl Task {
         .transpose()
     }
 
-    async fn close_failed(
+    pub(super) fn event_payload(&self) -> Value {
+        let mut payload = json!({
+            "taskId": self.task_id, "agentId": self.agent_id, "skillId": self.skill_id,
+        });
+        if let Some(link) = self.link {
+            link.add_to(&mut payload);
+        }
+        payload
+    }
+
+    pub(super) async fn close_failed(
         &self,
         tx: &mut Transaction<'_, Postgres>,
         code: &str,
     ) -> Result<RoomEvent, StoreError> {
+        let mut payload = self.event_payload();
+        payload["code"] = json!(code);
         let event = append_event_in_transaction(
             tx,
             NewEvent {
@@ -280,10 +389,7 @@ impl Task {
                 actor_id: self.agent_id,
                 actor_role: "agent".to_owned(),
                 actor_display_name: None,
-                payload: json!({
-                    "taskId": self.task_id, "agentId": self.agent_id,
-                    "skillId": self.skill_id, "code": code,
-                }),
+                payload,
                 occurred_at: Utc::now(),
             },
         )

@@ -40,7 +40,18 @@ struct SkillGrant {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct SkillAdmissions(HashMap<(Uuid, Uuid, Uuid), Vec<Skill>>);
+pub struct SkillAdmissions {
+    grants: HashMap<(Uuid, Uuid, Uuid), Vec<Skill>>,
+    delegations: HashSet<(Uuid, Uuid, Uuid)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct DelegationGrant {
+    room_id: Uuid,
+    source_agent_id: Uuid,
+    target_agent_id: Uuid,
+}
 
 impl SkillAdmissions {
     pub fn parse(input: &str) -> Option<Self> {
@@ -64,13 +75,49 @@ impl SkillAdmissions {
                 }
             }
         }
-        Some(Self(indexed))
+        Some(Self {
+            grants: indexed,
+            delegations: HashSet::new(),
+        })
+    }
+
+    pub fn with_delegations(mut self, input: &str) -> Option<Self> {
+        let grants: Vec<DelegationGrant> = serde_json::from_str(input).ok()?;
+        let mut delegations = HashSet::new();
+        for grant in grants {
+            if grant.room_id.is_nil()
+                || grant.source_agent_id.is_nil()
+                || grant.target_agent_id.is_nil()
+                || grant.source_agent_id == grant.target_agent_id
+                || !delegations.insert((
+                    grant.room_id,
+                    grant.source_agent_id,
+                    grant.target_agent_id,
+                ))
+            {
+                return None;
+            }
+        }
+        self.delegations = delegations;
+        Some(self)
     }
 
     pub(crate) fn allows(&self, room: Uuid, agent: Uuid, requester: Uuid, skill: &str) -> bool {
-        self.0
+        self.grants
             .get(&(room, agent, requester))
             .is_some_and(|skills| skills.iter().any(|granted| granted.as_str() == skill))
+    }
+
+    pub(crate) fn allows_delegation(
+        &self,
+        room: Uuid,
+        requester: Uuid,
+        source: Uuid,
+        target: Uuid,
+    ) -> bool {
+        self.delegations.contains(&(room, source, target))
+            && self.allows(room, source, requester, "request-summary")
+            && self.allows(room, target, requester, "summarize-context")
     }
 }
 

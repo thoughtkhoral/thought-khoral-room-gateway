@@ -101,8 +101,40 @@ expiry. Its SHA-256 covers the compact UTF-8 JSON encoding before the
 digest is added, with object keys sorted and integers in the JSON safe
 range. The digest preimage is capped at 128 KiB. Expired claims may be
 reassigned with a fresh token. The v1 broker builds its context and
-citation set from the retained v1 event projection. Completion and
-explicit delegation follow through the v2 mediator.
+citation set from the retained v1 event projection.
+
+The mediator submits a terminal result using
+`POST /internal/v2/room-skill-tasks/{task_id}/complete` and the same lease
+header. The request carries `updateId`, `taskId`, `roomId`, `agentId`,
+`contextRevision`, `contextDigest` and `outcome`. A successful outcome has
+`status: succeeded`, `text`, `citations` and an optional
+[`agent-delegation.v1` request](https://github.com/thoughtkhoral/thought-khoral-contracts/releases/tag/n2n-room-v2.0.0).
+A failed outcome has `status: failed` and an approved execution failure
+code. The gateway computes the issued packet's digest and restricts
+citations to its source events before persisting a result. A success
+proposal containing U+0000 receives 422 because PostgreSQL JSONB cannot
+persist that value. The mediator can submit a content-free
+`execution_failed` result under the same live lease.
+
+The optional `THOUGHT_KHORAL_ROOM_SKILL_DELEGATION_JSON` grants a route
+with `roomId`, `sourceAgentId` and `targetAgentId`. The mediator must
+hold the parent task lease and the initiating human must have both
+skill grants. Only a human-rooted `request-summary` task can delegate
+its selected brief to `summarize-context`. A declined delegation yields
+`delegation_denied` in the private receipt while the parent result can
+commit independently. The gateway persists any accepted child, its
+request event, the parent terminal event and the receipt atomically.
+The child carries the parent, delegation request and source event IDs
+through dispatch and terminal events. Every child claim, context read
+and completion rechecks the inherited grants.
+
+An identical completion replay with the completing token and current
+grants returns the durable receipt, including after the lease expires.
+A delegation retry with a fresh outer update ID also returns that
+receipt when its four request fields and issued context digest match.
+The first parent result remains authoritative. Reusing its update ID
+with changed content or changing the delegation request returns a
+conflict.
 
 The gateway vendors the `thought-khoral-contracts` release `n2n-room-v1.0.3-slash-decisions` beneath
 `contracts/n2n.room.v1/`; it does not import the sibling repository or expose
