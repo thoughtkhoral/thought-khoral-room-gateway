@@ -67,14 +67,10 @@ impl SkillAdmissions {
         Some(Self(indexed))
     }
 
-    pub(crate) fn allows(&self, requester_id: Uuid, request: &SkillInvoke) -> bool {
+    pub(crate) fn allows(&self, room: Uuid, agent: Uuid, requester: Uuid, skill: &str) -> bool {
         self.0
-            .get(&(request.room_id, request.agent_id, requester_id))
-            .is_some_and(|skills| {
-                skills
-                    .iter()
-                    .any(|skill| skill.as_str() == request.skill_id)
-            })
+            .get(&(room, agent, requester))
+            .is_some_and(|skills| skills.iter().any(|granted| granted.as_str() == skill))
     }
 }
 

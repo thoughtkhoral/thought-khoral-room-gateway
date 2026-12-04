@@ -11,6 +11,7 @@ pub mod error;
 pub mod facilitator;
 pub mod memory_engine_client;
 pub mod protocol;
+mod room_skill_dispatch;
 pub mod room_skills;
 pub mod room_text_turn;
 mod room_text_turn_service;

@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::WorkloadAuthenticationError,
+    protocol::ROOM_V1,
     rooms::{GatewayState, event_visible_to},
     store::{
         AGENT_TASK_LEASE_DURATION, AgentSkillId, AgentTaskContext, AgentTaskLease, AgentTaskUpdate,
@@ -25,7 +26,7 @@ use crate::{
 };
 
 const REFERENCE_AGENT_ID: Uuid = Uuid::from_u128(0x74686f756768746b_686f72616c000003);
-const LEASE_TOKEN_HEADER: &str = "x-thought-khoral-lease-token";
+pub(crate) const LEASE_TOKEN_HEADER: &str = "x-thought-khoral-lease-token";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -103,6 +104,7 @@ pub(crate) fn routes(state: GatewayState) -> Router<GatewayState> {
         .route("/internal/v1/agent-tasks/claim", post(claim))
         .route("/internal/v1/agent-tasks/{task_id}/context", get(context))
         .route("/internal/v1/agent-tasks/{task_id}/updates", post(update))
+        .merge(crate::room_skill_dispatch::routes())
         .route_layer(middleware::from_fn_with_state(
             state,
             authenticate_agent_gateway,
@@ -254,7 +256,9 @@ fn context_packet(
     let visible_events = context
         .events
         .into_iter()
-        .filter(|event| event_visible_to(event, task.requester_id))
+        .filter(|event| {
+            event.contract_version() == ROOM_V1 && event_visible_to(event, task.requester_id)
+        })
         .collect::<Vec<_>>();
     let active_decisions = active_decisions(&visible_events);
     let events = visible_events

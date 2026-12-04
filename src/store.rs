@@ -1013,7 +1013,7 @@ fn agent_task_from_row(row: PgRow) -> Result<AgentTaskRecord, StoreError> {
     })
 }
 
-fn room_event_from_row(row: PgRow) -> Result<RoomEvent, StoreError> {
+pub(crate) fn room_event_from_row(row: PgRow) -> Result<RoomEvent, StoreError> {
     Ok(RoomEvent {
         event_id: row.try_get("event_id")?,
         room_id: row.try_get("room_id")?,

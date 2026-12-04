@@ -77,9 +77,32 @@ stored task ID. The room event records server acceptance time. An identical
 authorized retry returns the same receipt and
 does not broadcast again. The public request event contains the assigned
 agent and skill. The task row stores the input as UTF-8 bytes to preserve
-every valid wire string. The separate v2
-queue stays outside the retained dispatcher until the v2 worker path can
-enforce its own admission, context and completion rules.
+every valid wire string. The v2 queue uses its own mediator routes.
+
+The authenticated agent gateway claims work with
+`POST /internal/v2/room-skill-tasks/claim/{agent_id}`. The room gateway
+selects one eligible task in queue order and returns a task-bound packet and
+a fresh five-minute lease token. The mediator can reread that packet with
+`GET /internal/v2/room-skill-tasks/{task_id}/context` and the
+`X-Thought-Khoral-Lease-Token` header. Packet responses use
+`Cache-Control: no-store`.
+The gateway rechecks the original room, agent, requester and skill grant
+before issuing either response.
+
+`publish-brief` needs only its invocation input. `request-summary` and
+`summarize-context` receive exactly the selected room-wide v2 brief at or
+before the task's context revision. Private, foreign, missing and later
+sources all produce `invalid_task_input` and no packet. If a claim or
+context retrieval encounters a withdrawn grant, it closes the task and
+invalidates its lease with `authorization_revoked`. These failures publish
+only the assigned task, skill, agent and failure code.
+The packet binds task, room, requester, agent, skill, revision and lease
+expiry. Its SHA-256 covers the compact UTF-8 JSON encoding before the
+digest is added, with object keys sorted and integers in the JSON safe
+range. The digest preimage is capped at 128 KiB. Expired claims may be
+reassigned with a fresh token. The v1 broker builds its context and
+citation set from the retained v1 event projection. Completion and
+explicit delegation follow through the v2 mediator.
 
 The gateway vendors the `thought-khoral-contracts` release `n2n-room-v1.0.3-slash-decisions` beneath
 `contracts/n2n.room.v1/`; it does not import the sibling repository or expose

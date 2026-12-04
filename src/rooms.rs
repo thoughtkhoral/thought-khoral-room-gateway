@@ -535,6 +535,12 @@ impl GatewayState {
         *self.inner.room_skills.write().await = admissions;
     }
 
+    pub(crate) async fn room_skill_admissions(
+        &self,
+    ) -> tokio::sync::RwLockReadGuard<'_, SkillAdmissions> {
+        self.inner.room_skills.read().await
+    }
+
     pub(crate) async fn text_turns(
         &self,
     ) -> tokio::sync::RwLockReadGuard<'_, crate::room_text_turn::TextTurnStore> {
@@ -1066,8 +1072,15 @@ impl GatewayState {
         actor: &Actor,
         request: &SkillInvoke,
     ) -> Result<Uuid, RpcError> {
-        let admissions = self.inner.room_skills.read().await;
-        if actor.role != ActorRole::Human || !admissions.allows(actor.id, request) {
+        let admissions = self.room_skill_admissions().await;
+        if actor.role != ActorRole::Human
+            || !admissions.allows(
+                request.room_id,
+                request.agent_id,
+                actor.id,
+                &request.skill_id,
+            )
+        {
             return Err(RpcError::forbidden());
         }
         let storage_error = |_| RpcError::internal_error();
