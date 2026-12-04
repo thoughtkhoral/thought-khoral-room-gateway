@@ -21,8 +21,9 @@ use uuid::Uuid;
 use crate::{
     PRODUCT_NAME, SERVICE_NAME,
     auth::Actor,
-    protocol::{RpcError, ValidatedRequest, validate_request},
+    protocol::{ROOM_V1, ROOM_V2, RpcError, ValidatedRequest, validate_request},
     rooms::{GatewayState, RoomBroadcast, RoomParticipant, event_visible_to},
+    store::RoomEvent,
 };
 
 pub fn app(state: GatewayState) -> Router {
@@ -48,6 +49,7 @@ async fn websocket_upgrade(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    let upgrade = upgrade.protocols([ROOM_V2, ROOM_V1]);
     if let Some(origin) = headers.get(ORIGIN) {
         let Some(origin) = origin.to_str().ok() else {
             return rejected_upgrade(StatusCode::FORBIDDEN, RpcError::forbidden());
@@ -208,7 +210,7 @@ async fn websocket_session(mut socket: WebSocket, state: GatewayState, actor: Ac
                 event = room_receiver.recv() => {
                     match event {
                         Ok(RoomBroadcast::Event(event)) if event.sequence == last_sequence + 1 => {
-                            if event_visible_to(&event, actor.id)
+                            if event_visible_on_socket(&socket, &event, actor.id)
                                 && send_value(&mut socket, event.to_wire_value()).await.is_err()
                             {
                                 break;
@@ -386,7 +388,7 @@ async fn handle_message(
         *receiver = Some(room_receiver);
         let events = events
             .into_iter()
-            .filter(|event| event_visible_to(event, actor.id))
+            .filter(|event| event_visible_on_socket(socket, event, actor.id))
             .map(|event| event.to_wire_value())
             .collect::<Vec<_>>();
         let sent = send_value(
@@ -419,7 +421,9 @@ async fn handle_message(
     match state.process(actor.clone(), request).await {
         Ok(processed) if processed.duplicate => {
             for event in processed.events {
-                if send_value(socket, event.to_wire_value()).await.is_err() {
+                if event_visible_on_socket(socket, &event, actor.id)
+                    && send_value(socket, event.to_wire_value()).await.is_err()
+                {
                     return false;
                 }
             }
@@ -456,7 +460,7 @@ async fn replay_in_order(
         if event.sequence != *last_sequence + 1 {
             return Err(());
         }
-        if event_visible_to(&event, actor_id) {
+        if event_visible_on_socket(socket, &event, actor_id) {
             send_value(socket, event.to_wire_value())
                 .await
                 .map_err(|_| ())?;
@@ -464,6 +468,11 @@ async fn replay_in_order(
         *last_sequence = event.sequence;
     }
     Ok(())
+}
+
+fn event_visible_on_socket(socket: &WebSocket, event: &RoomEvent, actor_id: Uuid) -> bool {
+    (event.contract_version() == ROOM_V1 || socket.protocol().is_some_and(|value| value == ROOM_V2))
+        && event_visible_to(event, actor_id)
 }
 
 fn log_rejection(actor: &Actor, room_id: Uuid, request_id: Uuid, error: &RpcError) {

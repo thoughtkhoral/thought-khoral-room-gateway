@@ -43,6 +43,25 @@ either requires a separately approved compatibility migration.
 
 ## Contract pin and schema-validation dependency
 
+The controlled multi-agent compatibility slice pins the
+[`n2n-room-v2.0.0` release](https://github.com/thoughtkhoral/thought-khoral-contracts/releases/tag/n2n-room-v2.0.0)
+under `contracts/n2n.room.v2/`. Its lock records the release commit, archive
+checksum and hashes of the copied schemas and fixtures. The v2 schemas
+reference the same retained v1 schema bytes already pinned by the gateway.
+The [approved workspace design](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/controlled-multi-agent-mvp.md)
+governs the opt-in protocol.
+
+The WebSocket upgrade selects `n2n.room.v2` when offered. V2 sessions use
+the existing authentication and join requests and receive both retained
+room events and the three versioned `agent.skill.*` lifecycle events.
+The persisted event type determines the schema used before insert and the
+envelope version emitted after persistence.
+Legacy sessions receive the v1 event projection. Live delivery, initial
+join, gap recovery and duplicate responses apply the same version and
+audience checks. Server cursors advance over filtered events so the next
+visible event keeps its original sequence. Task invocation, admission,
+and delegation execution follow in the next gateway slices.
+
 The gateway vendors the `thought-khoral-contracts` release `n2n-room-v1.0.3-slash-decisions` beneath
 `contracts/n2n.room.v1/`; it does not import the sibling repository or expose
 it as a Rust crate. `contracts/lock.json` records the release commit and a

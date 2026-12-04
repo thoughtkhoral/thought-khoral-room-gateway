@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n2n.redhat.com/schemas/agent-delegation.v1/delegation.schema.json",
+  "title": "ThoughtKhoral agent delegation v1 request",
+  "type": "object",
+  "properties": {
+    "requestId": { "type": "string", "format": "uuid" },
+    "targetAgentId": { "type": "string", "format": "uuid" },
+    "skillId": { "const": "summarize-context" },
+    "sourceEventId": { "type": "string", "format": "uuid" }
+  },
+  "required": ["requestId", "targetAgentId", "skillId", "sourceEventId"],
+  "additionalProperties": false
+}

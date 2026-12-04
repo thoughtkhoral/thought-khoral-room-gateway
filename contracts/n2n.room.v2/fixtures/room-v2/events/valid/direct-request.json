@@ -1,0 +1,18 @@
+{
+  "contractVersion": "n2n.room.v2",
+  "requestId": "90000000-0000-4000-8000-000000000001",
+  "roomId": "90000000-0000-4000-8000-000000000002",
+  "occurredAt": "2026-12-04T19:00:00Z",
+  "sequence": 5,
+  "eventId": "90000000-0000-4000-8000-000000000105",
+  "eventType": "agent.skill.requested",
+  "actor": {
+    "id": "90000000-0000-4000-8000-000000000008",
+    "role": "human"
+  },
+  "payload": {
+    "taskId": "90000000-0000-4000-8000-000000000009",
+    "agentId": "74686f75-6768-746b-686f-72616c000003",
+    "skillId": "summarize-context"
+  }
+}

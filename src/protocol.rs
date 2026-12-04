@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const MAX_CHAT_MENTIONS: usize = 50;
+pub(crate) const ROOM_V1: &str = "n2n.room.v1";
+pub(crate) const ROOM_V2: &str = "n2n.room.v2";
 
 const ENVELOPE_SCHEMA: &str = include_str!("../contracts/n2n.room.v1/schemas/envelope.schema.json");
 const RPC_SCHEMA: &str = include_str!("../contracts/n2n.room.v1/schemas/rpc.schema.json");
@@ -15,6 +17,12 @@ const ROOM_EVENT_SCHEMA: &str =
 const ENVELOPE_SCHEMA_ID: &str = "https://n2n.redhat.com/schemas/n2n.room.v1/envelope.schema.json";
 const ROOM_EVENT_SCHEMA_ID: &str =
     "https://n2n.redhat.com/schemas/n2n.room.v1/room-event.schema.json";
+const V2_ENVELOPE_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/envelope.schema.json");
+const V2_RPC_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/rpc.schema.json");
+const V2_ROOM_EVENT_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/room-event.schema.json");
 
 static RPC_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let envelope = parse_pinned_schema(ENVELOPE_SCHEMA);
@@ -45,13 +53,50 @@ static ROOM_EVENT_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| 
         .expect("the pinned n2n.room.v1 room-event schema must compile")
 });
 
+static V2_ROOM_EVENT_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    let resources = [
+        ENVELOPE_SCHEMA,
+        RPC_SCHEMA,
+        ROOM_EVENT_SCHEMA,
+        V2_ENVELOPE_SCHEMA,
+        V2_RPC_SCHEMA,
+    ]
+    .into_iter()
+    .map(|source| {
+        let schema = parse_pinned_schema(source);
+        let id = schema["$id"]
+            .as_str()
+            .expect("a pinned resource must have a schema ID")
+            .to_owned();
+        (id, Resource::from_contents(schema))
+    });
+    jsonschema::draft202012::options()
+        .should_validate_formats(true)
+        .with_resources(resources)
+        .build(&parse_pinned_schema(V2_ROOM_EVENT_SCHEMA))
+        .expect("the pinned n2n.room.v2 room-event schema must compile")
+});
+
 fn parse_pinned_schema(schema: &str) -> Value {
     serde_json::from_str(schema).expect("a checked-in contract schema must be valid JSON")
 }
 
+pub(crate) fn room_event_version(event_type: &str) -> &'static str {
+    match event_type {
+        "agent.skill.requested" | "agent.skill.succeeded" | "agent.skill.failed" => ROOM_V2,
+        _ => ROOM_V1,
+    }
+}
+
 pub(crate) fn is_valid_room_event(event_id: Uuid, event: &crate::store::NewEvent) -> bool {
+    let version = room_event_version(&event.event_type);
+    let validator = if version == ROOM_V2 {
+        &*V2_ROOM_EVENT_VALIDATOR
+    } else {
+        &*ROOM_EVENT_VALIDATOR
+    };
     let event = json!({
-        "contractVersion": "n2n.room.v1",
+        "contractVersion": version,
         "requestId": event.request_id,
         "roomId": event.room_id,
         "occurredAt": event.occurred_at,
@@ -61,7 +106,7 @@ pub(crate) fn is_valid_room_event(event_id: Uuid, event: &crate::store::NewEvent
         "actor": { "id": event.actor_id, "role": event.actor_role },
         "payload": event.payload,
     });
-    ROOM_EVENT_VALIDATOR.is_valid(&event) && message_mentions_are_unique(&event)
+    validator.is_valid(&event) && message_mentions_are_unique(&event)
 }
 
 fn message_mentions_are_unique(event: &Value) -> bool {
