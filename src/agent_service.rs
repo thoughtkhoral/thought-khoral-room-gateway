@@ -25,7 +25,7 @@ use crate::{
     },
 };
 
-const REFERENCE_AGENT_ID: Uuid = Uuid::from_u128(0x74686f756768746b_686f72616c000003);
+pub(crate) const REFERENCE_AGENT_ID: Uuid = Uuid::from_u128(0x74686f756768746b_686f72616c000003);
 pub(crate) const LEASE_TOKEN_HEADER: &str = "x-thought-khoral-lease-token";
 
 #[derive(Debug, Deserialize)]

@@ -391,15 +391,38 @@ async fn handle_message(
             .filter(|event| event_visible_on_socket(socket, event, actor.id))
             .map(|event| event.to_wire_value())
             .collect::<Vec<_>>();
+        let mut result = json!({
+            "events": events,
+            "participants": participants.iter().map(RoomParticipant::to_wire_value).collect::<Vec<_>>(),
+        });
+        if socket_uses_v2(socket) {
+            let roster = state
+                .room_skill_admissions()
+                .await
+                .roster(join.room_id, &actor);
+            let skill_agents = roster
+                .into_iter()
+                .map(|(agent_id, skills)| {
+                    let display_name = participants
+                        .iter()
+                        .find(|participant| {
+                            participant.id == agent_id && participant.role == "agent"
+                        })
+                        .map_or(
+                            crate::room_skills::agent_display_name(agent_id),
+                            |participant| participant.display_name.as_str(),
+                        );
+                    json!({"agentId": agent_id, "displayName": display_name, "skills": skills})
+                })
+                .collect::<Vec<_>>();
+            result["skillAgents"] = json!(skill_agents);
+        }
         let sent = send_value(
             socket,
             json!({
                 "jsonrpc": "2.0",
                 "id": response_id,
-                "result": {
-                    "events": events,
-                    "participants": participants.iter().map(RoomParticipant::to_wire_value).collect::<Vec<_>>(),
-                }
+                "result": result
             }),
         )
         .await

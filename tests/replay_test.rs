@@ -28,6 +28,16 @@ async fn v2_negotiates_after_browser_upgrade_and_v1_replays_across_a_v2_only_tai
     let room_id = Uuid::new_v4();
     let actor_id = Uuid::new_v4();
     let legacy_id = Uuid::new_v4();
+    let admitted_agent = Uuid::new_v4();
+    let unadmitted_agent = Uuid::new_v4();
+    server.state.configure_room_skills(
+        thought_khoral_room_gateway::room_skills::SkillAdmissions::parse(
+            &json!([
+                {"roomId":room_id,"agentId":admitted_agent,"requesterIds":[actor_id],"skills":["publish-brief"]},
+                {"roomId":room_id,"agentId":unadmitted_agent,"requesterIds":[legacy_id],"skills":["summarize-context"]},
+            ]).to_string(),
+        ).unwrap(),
+    ).await;
     let legacy_token = server.token(legacy_id, "human");
     let browser_token = server.token(actor_id, "human");
     let mut browser_request = server.ws_url().into_client_request().unwrap();
@@ -58,8 +68,15 @@ async fn v2_negotiates_after_browser_upgrade_and_v1_replays_across_a_v2_only_tai
         json!(actor_id)
     );
     let mut legacy = server.connect(&legacy_token).await;
-    join(&mut browser, room_id, None).await;
-    join(&mut legacy, room_id, None).await;
+    let joined = join(&mut browser, room_id, None).await;
+    assert_eq!(
+        joined["result"]["skillAgents"],
+        json!([
+            {"agentId": admitted_agent, "displayName": "Brief Agent", "skills": ["publish-brief"]}
+        ])
+    );
+    let joined_legacy = join(&mut legacy, room_id, None).await;
+    assert!(joined_legacy["result"].get("skillAgents").is_none());
     drain_participant_updates(&mut browser).await;
     drain_participant_updates(&mut legacy).await;
 

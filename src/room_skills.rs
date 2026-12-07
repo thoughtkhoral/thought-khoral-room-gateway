@@ -7,10 +7,18 @@ use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    auth::Actor,
+    auth::{Actor, ActorRole},
     protocol::SkillInvoke,
     store::{NewEvent, RoomEvent, StoreError, append_event_in_transaction},
 };
+
+pub(crate) fn agent_display_name(agent_id: Uuid) -> &'static str {
+    if agent_id == crate::agent_service::REFERENCE_AGENT_ID {
+        "Reference Agent"
+    } else {
+        "Brief Agent"
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "kebab-case")]
@@ -106,6 +114,26 @@ impl SkillAdmissions {
         self.grants
             .get(&(room, agent, requester))
             .is_some_and(|skills| skills.iter().any(|granted| granted.as_str() == skill))
+    }
+
+    pub(crate) fn roster(&self, room: Uuid, requester: &Actor) -> Vec<(Uuid, Vec<&'static str>)> {
+        if requester.role != ActorRole::Human {
+            return Vec::new();
+        }
+        let mut roster = self
+            .grants
+            .iter()
+            .filter_map(|(&(room_id, agent_id, requester_id), skills)| {
+                (room_id == room && requester_id == requester.id).then(|| {
+                    (
+                        agent_id,
+                        skills.iter().copied().map(Skill::as_str).collect(),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        roster.sort_unstable_by_key(|(agent_id, _)| *agent_id);
+        roster
     }
 
     pub(crate) fn allows_delegation(

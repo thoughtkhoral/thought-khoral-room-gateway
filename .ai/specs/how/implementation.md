@@ -61,6 +61,13 @@ join, gap recovery and duplicate responses apply the same version and
 audience checks. Server cursors advance over filtered events so the next
 visible event keeps its original sequence.
 
+The v2 join result includes `skillAgents` with the authenticated human's
+grants for the joined room. Each entry carries `agentId`, `displayName`
+and `skills`. The gateway derives this list from its operator grants
+independently of presence, so an admitted agent can appear before it posts
+its first event. The list is empty for agent sessions, and legacy join
+responses omit the field. Invocation rechecks the current grant.
+
 `agent.skill.invoke` requires a negotiated v2 connection, a joined human
 and an operator grant for that room, requester, agent and skill. The
 optional `THOUGHT_KHORAL_ROOM_SKILL_ADMISSIONS_JSON` is an array of records

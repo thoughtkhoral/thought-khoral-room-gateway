@@ -744,6 +744,9 @@ impl GatewayState {
         for event in events {
             let role = event.actor_role;
             let display_name = event.actor_display_name.unwrap_or_else(|| {
+                if role == "agent" && event.event_type.starts_with("agent.skill.") {
+                    return room_skills::agent_display_name(event.actor_id).to_owned();
+                }
                 format!(
                     "{} {}",
                     if role == "human" { "Human" } else { "Agent" },
