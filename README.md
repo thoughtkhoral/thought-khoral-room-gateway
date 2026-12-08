@@ -12,7 +12,7 @@ enabling Pi with `THOUGHT_KHORAL_PI_ROOM_ADMISSION_JSON`. The original candidate
 `bbcd411` passed 60 tests against disposable PostgreSQL with migration 0008.
 [Project specifications](.ai/specs/README.md#current-applicability) · [Documentation index](docs/README.md)
 
-This review branch adds room v2 negotiation, v1-compatible replay and a
+The room gateway supports room v2 negotiation, v1-compatible replay and a
 requester-scoped skill roster. Migrations 0009 through 0011 add governed
 invocations, leases, terminal receipts and bounded one-hop delegation.
 The December 8 packaged rehearsal exercised both projections.
