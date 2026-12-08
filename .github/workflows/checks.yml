@@ -22,14 +22,14 @@ jobs:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: room_gateway
         ports:
-          - 5432/tcp
+          - 35432:5432
         options: >-
           --health-cmd "pg_isready -U test -d room_gateway"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 12
     env:
-      DATABASE_URL: postgresql://test:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/room_gateway
+      DATABASE_URL: postgresql://test:test@127.0.0.1:35432/room_gateway
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
