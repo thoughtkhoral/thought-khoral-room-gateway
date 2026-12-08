@@ -7,6 +7,15 @@ source tree also includes the opt-in Pi fixture-room admission and durable
 text-turn APIs. Migration `0008_room_text_turns.sql` defines the task ledger.
 [Workspace source and acceptance map](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md)
 
+## Controlled room v2
+
+This review branch adds room v2 negotiation, v1-compatible replay and a
+requester-scoped skill roster. Migrations 0009 through 0011 add governed
+invocations, leases, terminal receipts and bounded one-hop delegation.
+The December 8 packaged rehearsal exercised both projections.
+The [implementation How](how/implementation.md) describes the protocol and database boundary.
+[Room v2 rehearsal](https://github.com/thoughtkhoral/thought-khoral-platform/blob/595fd84201a0a17b3097884db346a4406386a516/docs/room-v2-rehearsal-2026-12-08.md)
+
 ## Pi room text-turn candidate
 
 The broker owns admission, the public transcript snapshot, durable task

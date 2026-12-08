@@ -12,6 +12,13 @@ enabling Pi with `THOUGHT_KHORAL_PI_ROOM_ADMISSION_JSON`. The original candidate
 `bbcd411` passed 60 tests against disposable PostgreSQL with migration 0008.
 [Project specifications](.ai/specs/README.md#current-applicability) · [Documentation index](docs/README.md)
 
+This review branch adds room v2 negotiation, v1-compatible replay and a
+requester-scoped skill roster. Migrations 0009 through 0011 add governed
+invocations, leases, terminal receipts and bounded one-hop delegation.
+The December 8 packaged rehearsal exercised both projections.
+Use [.ai/specs/how/implementation.md](.ai/specs/how/implementation.md) for the room v2 protocol and database boundary.
+[Room v2 rehearsal](https://github.com/thoughtkhoral/thought-khoral-platform/blob/595fd84201a0a17b3097884db346a4406386a516/docs/room-v2-rehearsal-2026-12-08.md)
+
 [Project documentation](docs/README.md) · [Documentation requirements](.ai/specs/what/public-documentation.md)
 
 ## Current workspace context — 2026-11-20
