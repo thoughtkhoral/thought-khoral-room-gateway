@@ -1,0 +1,14 @@
+{
+  "jsonrpc": "2.0",
+  "id": "invoke-1",
+  "method": "agent.skill.invoke",
+  "params": {
+    "contractVersion": "n2n.room.v2",
+    "requestId": "90000000-0000-4000-8000-000000000001",
+    "roomId": "90000000-0000-4000-8000-000000000002",
+    "occurredAt": "2026-12-04T19:00:00Z",
+    "agentId": "74686f75-6768-746b-686f-72616c000003",
+    "skillId": "summarize-context",
+    "input": "90000000-0000-4000-8000-000000000004"
+  }
+}

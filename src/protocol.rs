@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 pub const MAX_CHAT_MENTIONS: usize = 50;
+pub(crate) const ROOM_V1: &str = "n2n.room.v1";
+pub(crate) const ROOM_V2: &str = "n2n.room.v2";
 
 const ENVELOPE_SCHEMA: &str = include_str!("../contracts/n2n.room.v1/schemas/envelope.schema.json");
 const RPC_SCHEMA: &str = include_str!("../contracts/n2n.room.v1/schemas/rpc.schema.json");
@@ -15,6 +17,12 @@ const ROOM_EVENT_SCHEMA: &str =
 const ENVELOPE_SCHEMA_ID: &str = "https://n2n.redhat.com/schemas/n2n.room.v1/envelope.schema.json";
 const ROOM_EVENT_SCHEMA_ID: &str =
     "https://n2n.redhat.com/schemas/n2n.room.v1/room-event.schema.json";
+const V2_ENVELOPE_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/envelope.schema.json");
+const V2_RPC_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/rpc.schema.json");
+const V2_ROOM_EVENT_SCHEMA: &str =
+    include_str!("../contracts/n2n.room.v2/schemas/room-v2/room-event.schema.json");
 
 static RPC_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
     let envelope = parse_pinned_schema(ENVELOPE_SCHEMA);
@@ -45,13 +53,61 @@ static ROOM_EVENT_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| 
         .expect("the pinned n2n.room.v1 room-event schema must compile")
 });
 
+fn v2_schema_resources() -> impl Iterator<Item = (String, Resource)> {
+    [
+        ENVELOPE_SCHEMA,
+        RPC_SCHEMA,
+        ROOM_EVENT_SCHEMA,
+        V2_ENVELOPE_SCHEMA,
+        V2_RPC_SCHEMA,
+    ]
+    .into_iter()
+    .map(|source| {
+        let schema = parse_pinned_schema(source);
+        let id = schema["$id"]
+            .as_str()
+            .expect("a pinned resource must have a schema ID")
+            .to_owned();
+        (id, Resource::from_contents(schema))
+    })
+}
+
+static V2_RPC_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    jsonschema::draft202012::options()
+        .should_validate_formats(true)
+        .with_resources(v2_schema_resources())
+        .build(&parse_pinned_schema(V2_RPC_SCHEMA))
+        .expect("the pinned n2n.room.v2 request schema must compile")
+});
+
+static V2_ROOM_EVENT_VALIDATOR: LazyLock<jsonschema::Validator> = LazyLock::new(|| {
+    jsonschema::draft202012::options()
+        .should_validate_formats(true)
+        .with_resources(v2_schema_resources())
+        .build(&parse_pinned_schema(V2_ROOM_EVENT_SCHEMA))
+        .expect("the pinned n2n.room.v2 room-event schema must compile")
+});
+
 fn parse_pinned_schema(schema: &str) -> Value {
     serde_json::from_str(schema).expect("a checked-in contract schema must be valid JSON")
 }
 
+pub(crate) fn room_event_version(event_type: &str) -> &'static str {
+    match event_type {
+        "agent.skill.requested" | "agent.skill.succeeded" | "agent.skill.failed" => ROOM_V2,
+        _ => ROOM_V1,
+    }
+}
+
 pub(crate) fn is_valid_room_event(event_id: Uuid, event: &crate::store::NewEvent) -> bool {
+    let version = room_event_version(&event.event_type);
+    let validator = if version == ROOM_V2 {
+        &*V2_ROOM_EVENT_VALIDATOR
+    } else {
+        &*ROOM_EVENT_VALIDATOR
+    };
     let event = json!({
-        "contractVersion": "n2n.room.v1",
+        "contractVersion": version,
         "requestId": event.request_id,
         "roomId": event.room_id,
         "occurredAt": event.occurred_at,
@@ -61,7 +117,7 @@ pub(crate) fn is_valid_room_event(event_id: Uuid, event: &crate::store::NewEvent
         "actor": { "id": event.actor_id, "role": event.actor_role },
         "payload": event.payload,
     });
-    ROOM_EVENT_VALIDATOR.is_valid(&event) && message_mentions_are_unique(&event)
+    validator.is_valid(&event) && message_mentions_are_unique(&event)
 }
 
 fn message_mentions_are_unique(event: &Value) -> bool {
@@ -234,6 +290,7 @@ pub enum ValidatedRequest {
     DecisionTransition(DecisionTransition),
     DecisionDelete(DecisionDelete),
     AgentTaskStart(crate::store::AgentTaskStart),
+    SkillInvoke(SkillInvoke),
 }
 
 impl ValidatedRequest {
@@ -246,6 +303,7 @@ impl ValidatedRequest {
             Self::DecisionTransition(request) => &request.id,
             Self::DecisionDelete(request) => &request.id,
             Self::AgentTaskStart(request) => &request.id,
+            Self::SkillInvoke(request) => &request.id,
         }
     }
 
@@ -258,6 +316,7 @@ impl ValidatedRequest {
             Self::DecisionTransition(request) => Some(request.room_id),
             Self::DecisionDelete(request) => Some(request.room_id),
             Self::AgentTaskStart(request) => Some(request.room_id),
+            Self::SkillInvoke(request) => Some(request.room_id),
         }
     }
 
@@ -270,6 +329,7 @@ impl ValidatedRequest {
             Self::DecisionTransition(request) => Some(request.request_id),
             Self::DecisionDelete(request) => Some(request.request_id),
             Self::AgentTaskStart(request) => Some(request.request_id),
+            Self::SkillInvoke(request) => Some(request.request_id),
         }
     }
 
@@ -277,6 +337,9 @@ impl ValidatedRequest {
         match self {
             Self::SessionAuthenticate(_) => {
                 unreachable!("session authentication is not an idempotent room mutation")
+            }
+            Self::SkillInvoke(_) => {
+                unreachable!("v2 invocations use a requester-bound fingerprint")
             }
             Self::ChatSend(request) => json!({
                 "method": "chat.send",
@@ -337,6 +400,19 @@ impl ValidatedRequest {
             }),
         }
     }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SkillInvoke {
+    pub id: String,
+    pub contract_version: String,
+    pub request_id: Uuid,
+    pub room_id: Uuid,
+    pub occurred_at: DateTime<Utc>,
+    pub agent_id: Uuid,
+    pub skill_id: String,
+    pub input: String,
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -456,6 +532,13 @@ pub enum DecisionAction {
 /// JSON Schema validation and typed parameter deserialization so callers receive the
 /// protocol-specific error codes promised by the contract.
 pub fn validate_request(request: &str) -> Result<ValidatedRequest, RpcError> {
+    validate_socket_request(request, false)
+}
+
+pub(crate) fn validate_socket_request(
+    request: &str,
+    negotiated_v2: bool,
+) -> Result<ValidatedRequest, RpcError> {
     let value: Value = serde_json::from_str(request).map_err(|_| RpcError::invalid_request())?;
     let object = value.as_object().ok_or_else(RpcError::invalid_request)?;
 
@@ -486,7 +569,8 @@ pub fn validate_request(request: &str) -> Result<ValidatedRequest, RpcError> {
             | "decision.transition"
             | "decision.delete"
             | "agent.task.start"
-    ) {
+    ) && !(negotiated_v2 && method == "agent.skill.invoke")
+    {
         return Err(RpcError::unknown_method());
     }
 
@@ -495,8 +579,13 @@ pub fn validate_request(request: &str) -> Result<ValidatedRequest, RpcError> {
         .and_then(Value::as_object)
         .expect("params was checked above");
     if method != "session.authenticate" {
+        let expected = if method == "agent.skill.invoke" {
+            ROOM_V2
+        } else {
+            ROOM_V1
+        };
         match params.get("contractVersion") {
-            Some(Value::String(version)) if version != "n2n.room.v1" => {
+            Some(Value::String(version)) if version != expected => {
                 return Err(RpcError::unsupported_contract_version());
             }
             Some(Value::String(_)) => {}
@@ -504,7 +593,12 @@ pub fn validate_request(request: &str) -> Result<ValidatedRequest, RpcError> {
         }
     }
 
-    if !RPC_VALIDATOR.is_valid(&value) {
+    let validator = if method == "agent.skill.invoke" {
+        &*V2_RPC_VALIDATOR
+    } else {
+        &*RPC_VALIDATOR
+    };
+    if !validator.is_valid(&value) {
         return Err(RpcError::invalid_request());
     }
 
@@ -522,6 +616,9 @@ pub fn validate_request(request: &str) -> Result<ValidatedRequest, RpcError> {
         }
         "agent.task.start" => deserialize_request::<crate::store::AgentTaskStart>(params, id)
             .map(ValidatedRequest::AgentTaskStart),
+        "agent.skill.invoke" => {
+            deserialize_request::<SkillInvoke>(params, id).map(ValidatedRequest::SkillInvoke)
+        }
         _ => Err(RpcError::unknown_method()),
     }
 }

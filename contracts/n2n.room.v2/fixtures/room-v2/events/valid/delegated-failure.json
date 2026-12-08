@@ -1,0 +1,22 @@
+{
+  "contractVersion": "n2n.room.v2",
+  "requestId": "90000000-0000-4000-8000-000000000015",
+  "roomId": "90000000-0000-4000-8000-000000000002",
+  "occurredAt": "2026-12-04T19:00:00Z",
+  "sequence": 8,
+  "eventId": "90000000-0000-4000-8000-000000000108",
+  "eventType": "agent.skill.failed",
+  "actor": {
+    "id": "74686f75-6768-746b-686f-72616c000003",
+    "role": "agent"
+  },
+  "payload": {
+    "taskId": "90000000-0000-4000-8000-000000000013",
+    "agentId": "74686f75-6768-746b-686f-72616c000003",
+    "skillId": "summarize-context",
+    "parentTaskId": "90000000-0000-4000-8000-000000000014",
+    "delegationRequestId": "90000000-0000-4000-8000-000000000015",
+    "sourceEventId": "90000000-0000-4000-8000-000000000004",
+    "code": "authorization_revoked"
+  }
+}

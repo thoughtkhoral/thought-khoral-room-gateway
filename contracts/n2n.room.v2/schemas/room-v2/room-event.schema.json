@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n2n.redhat.com/schemas/n2n.room.v2/room-event.schema.json",
+  "title": "ThoughtKhoral room v2 persisted room event",
+  "oneOf": [
+    { "$ref": "https://n2n.redhat.com/schemas/n2n.room.v1/room-event.schema.json" },
+    { "$ref": "#/$defs/skillEvent" }
+  ],
+  "$defs": {
+    "task": {
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "format": "uuid" },
+        "agentId": { "type": "string", "format": "uuid" },
+        "skillId": { "$ref": "rpc.schema.json#/$defs/skillId" },
+        "parentTaskId": { "type": "string", "format": "uuid" },
+        "delegationRequestId": { "type": "string", "format": "uuid" },
+        "sourceEventId": { "type": "string", "format": "uuid" }
+      },
+      "required": ["taskId", "agentId", "skillId"],
+      "dependentRequired": {
+        "parentTaskId": ["delegationRequestId", "sourceEventId"],
+        "delegationRequestId": ["parentTaskId", "sourceEventId"],
+        "sourceEventId": ["parentTaskId", "delegationRequestId"]
+      }
+    },
+    "humanActor": {
+      "type": "object",
+      "properties": { "role": { "const": "human" } }
+    },
+    "agentActor": {
+      "type": "object",
+      "properties": { "role": { "const": "agent" } }
+    },
+    "skillEvent": {
+      "type": "object",
+      "allOf": [{ "$ref": "envelope.schema.json" }],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 1 },
+        "eventId": { "type": "string", "format": "uuid" },
+        "eventType": { "type": "string" },
+        "actor": { "$ref": "https://n2n.redhat.com/schemas/n2n.room.v1/room-event.schema.json#/properties/actor" },
+        "payload": { "type": "object" }
+      },
+      "required": ["sequence", "eventId", "eventType", "actor", "payload"],
+      "unevaluatedProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "eventType": { "const": "agent.skill.requested" },
+            "payload": {
+              "$ref": "#/$defs/task",
+              "type": "object",
+              "unevaluatedProperties": false
+            }
+          },
+          "if": {
+            "properties": {
+              "payload": {
+                "type": "object",
+                "properties": { "parentTaskId": true },
+                "required": ["parentTaskId"]
+              }
+            }
+          },
+          "then": { "properties": { "actor": { "$ref": "#/$defs/agentActor" } } },
+          "else": { "properties": { "actor": { "$ref": "#/$defs/humanActor" } } }
+        },
+        {
+          "properties": {
+            "eventType": { "const": "agent.skill.succeeded" },
+            "actor": { "$ref": "#/$defs/agentActor" },
+            "payload": {
+              "$ref": "#/$defs/task",
+              "type": "object",
+              "properties": {
+                "text": { "type": "string", "minLength": 1, "maxLength": 8000 },
+                "citations": {
+                  "$ref": "https://n2n.redhat.com/schemas/n2n.room.v1/room-event.schema.json#/$defs/citationIds",
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                  }
+                }
+              },
+              "required": ["text", "citations"],
+              "unevaluatedProperties": false
+            }
+          }
+        },
+        {
+          "properties": {
+            "eventType": { "const": "agent.skill.failed" },
+            "actor": { "$ref": "#/$defs/agentActor" },
+            "payload": {
+              "$ref": "#/$defs/task",
+              "type": "object",
+              "properties": {
+                "code": { "enum": ["invalid_task_input", "execution_failed", "authorization_revoked"] }
+              },
+              "required": ["code"],
+              "unevaluatedProperties": false
+            }
+          }
+        }
+      ]
+    }
+  }
+}

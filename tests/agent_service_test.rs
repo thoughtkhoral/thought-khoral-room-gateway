@@ -167,6 +167,27 @@ async fn brokered_context_requires_the_agent_gateway_identity_and_a_matching_liv
     )
     .await;
     insert_active_decision(&server.pool, room_id, now - Duration::hours(2)).await;
+    append_event(
+        &server.pool,
+        NewEvent {
+            room_id,
+            request_id: Uuid::new_v4(),
+            event_type: "agent.skill.succeeded".to_owned(),
+            actor_id: REFERENCE_AGENT_ID,
+            actor_role: "agent".to_owned(),
+            actor_display_name: None,
+            payload: json!({
+                "taskId": Uuid::new_v4(),
+                "agentId": REFERENCE_AGENT_ID,
+                "skillId": "publish-brief",
+                "text": "Versioned room brief.",
+                "citations": [],
+            }),
+            occurred_at: now,
+        },
+    )
+    .await
+    .unwrap();
 
     let wrong_agent_task =
         insert_ineligible_agent_task(&server.pool, requester_id, now - Duration::days(1)).await;
@@ -270,13 +291,10 @@ async fn brokered_context_requires_the_agent_gateway_identity_and_a_matching_liv
         claim["packet"]["events"][0]["payload"]["text"],
         "Visible to the requester."
     );
-    assert!(
-        claim["packet"]["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|event| event["payload"]["text"] != "Not visible to the requester.")
-    );
+    assert!(claim["packet"]["events"].as_array().unwrap().iter().all(
+        |event| event["payload"]["text"] != "Not visible to the requester."
+            && event["contractVersion"] == "n2n.room.v1"
+    ));
     assert_eq!(
         claim["packet"]["activeDecisions"][0]["title"],
         "Use the brokered packet"

@@ -1,0 +1,50 @@
+{
+  "parent": {
+    "taskId": "90000000-0000-4000-8000-000000000006",
+    "roomId": "90000000-0000-4000-8000-000000000002",
+    "agentId": "90000000-0000-4000-8000-000000000003",
+    "requesterId": "90000000-0000-4000-8000-000000000008",
+    "skillId": "request-summary"
+  },
+  "requestFixture": "fixtures/agent-delegation-v1/valid/summary-request.json",
+  "requestedEventFixture": "fixtures/room-v2/events/valid/delegated-request.json",
+  "terminalEventFixture": "fixtures/room-v2/events/valid/delegated-success.json",
+  "attempts": [
+    {
+      "name": "first authorized request",
+      "startingChildCount": 0,
+      "expected": {
+        "accepted": true,
+        "taskId": "90000000-0000-4000-8000-000000000005",
+        "childCount": 1
+      }
+    },
+    {
+      "name": "identical retry after acceptance",
+      "startingChildCount": 1,
+      "expected": {
+        "accepted": true,
+        "taskId": "90000000-0000-4000-8000-000000000005",
+        "childCount": 1
+      }
+    },
+    {
+      "name": "same request ID with a different source",
+      "startingChildCount": 1,
+      "requestChanges": { "sourceEventId": "90000000-0000-4000-8000-000000000010" },
+      "expected": { "accepted": false, "childCount": 1 }
+    },
+    {
+      "name": "mismatched parent task",
+      "startingChildCount": 0,
+      "bindingChanges": { "taskId": "90000000-0000-4000-8000-000000000011" },
+      "expected": { "accepted": false, "childCount": 0 }
+    },
+    {
+      "name": "mismatched room",
+      "startingChildCount": 0,
+      "bindingChanges": { "roomId": "90000000-0000-4000-8000-000000000012" },
+      "expected": { "accepted": false, "childCount": 0 }
+    }
+  ]
+}
