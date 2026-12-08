@@ -1,0 +1,47 @@
+name: Room gateway checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Room gateway tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: room_gateway
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U test -d room_gateway"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://test:test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/room_gateway
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Apply migrations
+        run: |
+          for migration in migrations/*.sql; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - name: Check room authorization and replay
+        run: >-
+          cargo +stable test --locked
+          --test authorization_test --test replay_test
+          --test room_v2_pin_test --test room_skill_invocation_test --test room_skill_dispatch_test
+          -- --test-threads=1
