@@ -17,8 +17,9 @@ use crate::{
     memory_engine_client::MemoryEngineClient,
     protocol::{
         ChatDelivery, ChatMention, ChatMentionAlias, ChatSend, DecisionAction, DecisionDelete,
-        DecisionTransition, RpcError, ValidatedRequest,
+        DecisionTransition, RpcError, SkillInvoke, ValidatedRequest,
     },
+    room_skills::{self, SkillAdmissions},
     store::{
         NewEvent, RoomEvent, append_event_in_transaction, lock_room, prior_request, record_request,
         start_agent_task_in_transaction,
@@ -121,6 +122,8 @@ impl std::fmt::Display for WebSocketPolicyError {
 impl std::error::Error for WebSocketPolicyError {}
 
 struct GatewayStateInner {
+    text_turns: tokio::sync::RwLock<crate::room_text_turn::TextTurnStore>,
+    room_skills: tokio::sync::RwLock<SkillAdmissions>,
     conversations: tokio::sync::RwLock<crate::conversation_service::ConversationIntegration>,
     pool: PgPool,
     auth: AuthValidator,
@@ -479,6 +482,11 @@ impl GatewayState {
     ) -> Self {
         Self {
             inner: Arc::new(GatewayStateInner {
+                room_skills: tokio::sync::RwLock::default(),
+                text_turns: tokio::sync::RwLock::new(crate::room_text_turn::TextTurnStore::new(
+                    pool.clone(),
+                    None,
+                )),
                 conversations: tokio::sync::RwLock::new(
                     crate::conversation_service::ConversationIntegration::disabled(pool.clone()),
                 ),
@@ -500,6 +508,11 @@ impl GatewayState {
     ) -> Self {
         Self {
             inner: Arc::new(GatewayStateInner {
+                room_skills: tokio::sync::RwLock::default(),
+                text_turns: tokio::sync::RwLock::new(crate::room_text_turn::TextTurnStore::new(
+                    pool.clone(),
+                    None,
+                )),
                 conversations: tokio::sync::RwLock::new(
                     crate::conversation_service::ConversationIntegration::disabled(pool.clone()),
                 ),
@@ -511,6 +524,27 @@ impl GatewayState {
                 memory_engine: Some(memory_engine),
             }),
         }
+    }
+
+    pub async fn configure_text_turns(&self, admission: Option<crate::room_text_turn::Admission>) {
+        *self.inner.text_turns.write().await =
+            crate::room_text_turn::TextTurnStore::new(self.pool().clone(), admission);
+    }
+
+    pub async fn configure_room_skills(&self, admissions: SkillAdmissions) {
+        *self.inner.room_skills.write().await = admissions;
+    }
+
+    pub(crate) async fn room_skill_admissions(
+        &self,
+    ) -> tokio::sync::RwLockReadGuard<'_, SkillAdmissions> {
+        self.inner.room_skills.read().await
+    }
+
+    pub(crate) async fn text_turns(
+        &self,
+    ) -> tokio::sync::RwLockReadGuard<'_, crate::room_text_turn::TextTurnStore> {
+        self.inner.text_turns.read().await
     }
 
     pub(crate) fn auth(&self) -> &AuthValidator {
@@ -710,6 +744,9 @@ impl GatewayState {
         for event in events {
             let role = event.actor_role;
             let display_name = event.actor_display_name.unwrap_or_else(|| {
+                if role == "agent" && event.event_type.starts_with("agent.skill.") {
+                    return room_skills::agent_display_name(event.actor_id).to_owned();
+                }
                 format!(
                     "{} {}",
                     if role == "human" { "Human" } else { "Agent" },
@@ -816,7 +853,9 @@ impl GatewayState {
         }
         if matches!(
             request,
-            ValidatedRequest::Join(_) | ValidatedRequest::SessionAuthenticate(_)
+            ValidatedRequest::Join(_)
+                | ValidatedRequest::SessionAuthenticate(_)
+                | ValidatedRequest::SkillInvoke(_)
         ) {
             return Err(RpcError::invalid_request());
         }
@@ -1003,6 +1042,9 @@ impl GatewayState {
                 .events
             }
             ValidatedRequest::Join(_) => unreachable!("join requests returned above"),
+            ValidatedRequest::SkillInvoke(_) => {
+                unreachable!("skill invocations are handled separately")
+            }
             ValidatedRequest::SessionAuthenticate(_) => {
                 unreachable!("session authentication requests returned above")
             }
@@ -1026,6 +1068,75 @@ impl GatewayState {
             events,
             duplicate: false,
         })
+    }
+
+    pub(crate) async fn invoke_room_skill(
+        &self,
+        actor: &Actor,
+        request: &SkillInvoke,
+    ) -> Result<Uuid, RpcError> {
+        let admissions = self.room_skill_admissions().await;
+        if actor.role != ActorRole::Human
+            || !admissions.allows(
+                request.room_id,
+                request.agent_id,
+                actor.id,
+                &request.skill_id,
+            )
+        {
+            return Err(RpcError::forbidden());
+        }
+        let storage_error = |_| RpcError::internal_error();
+        let mut transaction = self
+            .pool()
+            .begin()
+            .await
+            .map_err(|_| RpcError::internal_error())?;
+        lock_room(&mut transaction, request.room_id)
+            .await
+            .map_err(storage_error)?;
+        if actor.expires_at <= chrono::Utc::now().timestamp() {
+            return Err(RpcError::unauthenticated());
+        }
+        let fingerprint = room_skills::fingerprint(request, actor.id);
+        if let Some((prior, events)) =
+            prior_request(&mut transaction, request.room_id, request.request_id)
+                .await
+                .map_err(storage_error)?
+        {
+            if prior != fingerprint {
+                return Err(RpcError::conflicting_duplicate());
+            }
+            let task_id = events
+                .first()
+                .filter(|event| event.event_type == "agent.skill.requested")
+                .and_then(|event| event.payload["taskId"].as_str()?.parse().ok())
+                .ok_or_else(RpcError::internal_error)?;
+            transaction
+                .commit()
+                .await
+                .map_err(|_| RpcError::internal_error())?;
+            return Ok(task_id);
+        }
+
+        let (task_id, event) = room_skills::enqueue(&mut transaction, actor, request)
+            .await
+            .map_err(storage_error)?;
+        record_request(
+            &mut transaction,
+            request.room_id,
+            request.request_id,
+            fingerprint,
+            std::slice::from_ref(&event),
+        )
+        .await
+        .map_err(storage_error)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|_| RpcError::internal_error())?;
+        self.publish(event);
+        Ok(task_id)
     }
 
     pub async fn transition_decision(

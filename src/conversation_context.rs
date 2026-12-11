@@ -76,7 +76,7 @@ pub async fn build_context(
 
 // Only messages with room delivery and no targeted audience are disclosable.
 // Legacy room-wide records omitted delivery/audienceIds; they remain public.
-async fn freeze_context(
+pub(crate) async fn freeze_context(
     tx: &mut Transaction<'_, Postgres>,
     room: Uuid,
     conversation: Uuid,

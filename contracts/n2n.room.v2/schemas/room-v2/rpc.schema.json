@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://n2n.redhat.com/schemas/n2n.room.v2/rpc.schema.json",
+  "title": "ThoughtKhoral room v2 JSON-RPC request",
+  "oneOf": [
+    { "$ref": "https://n2n.redhat.com/schemas/n2n.room.v1/rpc.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "type": "string", "minLength": 1 },
+        "method": { "const": "agent.skill.invoke" },
+        "params": {
+          "$ref": "envelope.schema.json",
+          "type": "object",
+          "properties": {
+            "agentId": { "type": "string", "format": "uuid" },
+            "skillId": { "$ref": "#/$defs/skillId" },
+            "input": { "type": "string", "minLength": 1, "maxLength": 8000 }
+          },
+          "required": ["agentId", "skillId", "input"],
+          "unevaluatedProperties": false
+        }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "skillId": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
+    "invocationResult": {
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "format": "uuid" }
+      },
+      "required": ["taskId"],
+      "additionalProperties": false
+    }
+  }
+}

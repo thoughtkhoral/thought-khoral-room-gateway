@@ -43,6 +43,106 @@ either requires a separately approved compatibility migration.
 
 ## Contract pin and schema-validation dependency
 
+The controlled multi-agent compatibility slice pins the
+[`n2n-room-v2.0.0` release](https://github.com/thoughtkhoral/thought-khoral-contracts/releases/tag/n2n-room-v2.0.0)
+under `contracts/n2n.room.v2/`. Its lock records the release commit, archive
+checksum and hashes of the copied schemas and fixtures. The v2 schemas
+reference the same retained v1 schema bytes already pinned by the gateway.
+The [approved workspace design](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/controlled-multi-agent-mvp.md)
+governs the opt-in protocol.
+
+The WebSocket upgrade selects `n2n.room.v2` when offered. V2 sessions use
+the existing authentication and join requests and receive both retained
+room events and the three versioned `agent.skill.*` lifecycle events.
+The persisted event type determines the schema used before insert and the
+envelope version emitted after persistence.
+Legacy sessions receive the v1 event projection. Live delivery, initial
+join, gap recovery and duplicate responses apply the same version and
+audience checks. Server cursors advance over filtered events so the next
+visible event keeps its original sequence.
+
+The v2 join result includes `skillAgents` with the authenticated human's
+grants for the joined room. Each entry carries `agentId`, `displayName`
+and `skills`. The gateway derives this list from its operator grants
+independently of presence, so an admitted agent can appear before it posts
+its first event. The list is empty for agent sessions, and legacy join
+responses omit the field. Invocation rechecks the current grant.
+
+`agent.skill.invoke` requires a negotiated v2 connection, a joined human
+and an operator grant for that room, requester, agent and skill. The
+optional `THOUGHT_KHORAL_ROOM_SKILL_ADMISSIONS_JSON` is an array of records
+with `roomId`, `agentId`, `requesterIds` and `skills`. The gateway rejects
+overlapping grants for the same room, agent and requester. Each record
+requires distinct requesters and skills so different humans can receive
+different permissions for one agent.
+The absent configuration admits no invocations. The supported skills are
+`publish-brief`, `request-summary` and `summarize-context`.
+
+Each accepted request creates its v2 task row, room event and requester-bound
+idempotency record in one room transaction. It returns a receipt with the
+stored task ID. The room event records server acceptance time. An identical
+authorized retry returns the same receipt and
+does not broadcast again. The public request event contains the assigned
+agent and skill. The task row stores the input as UTF-8 bytes to preserve
+every valid wire string. The v2 queue uses its own mediator routes.
+
+The authenticated agent gateway claims work with
+`POST /internal/v2/room-skill-tasks/claim/{agent_id}`. The room gateway
+selects one eligible task in queue order and returns a task-bound packet and
+a fresh five-minute lease token. The mediator can reread that packet with
+`GET /internal/v2/room-skill-tasks/{task_id}/context` and the
+`X-Thought-Khoral-Lease-Token` header. Packet responses use
+`Cache-Control: no-store`.
+The gateway rechecks the original room, agent, requester and skill grant
+before issuing either response.
+
+`publish-brief` needs only its invocation input. `request-summary` and
+`summarize-context` receive exactly the selected room-wide v2 brief at or
+before the task's context revision. Private, foreign, missing and later
+sources all produce `invalid_task_input` and no packet. If a claim or
+context retrieval encounters a withdrawn grant, it closes the task and
+invalidates its lease with `authorization_revoked`. These failures publish
+only the assigned task, skill, agent and failure code.
+The packet binds task, room, requester, agent, skill, revision and lease
+expiry. Its SHA-256 covers the compact UTF-8 JSON encoding before the
+digest is added, with object keys sorted and integers in the JSON safe
+range. The digest preimage is capped at 128 KiB. Expired claims may be
+reassigned with a fresh token. The v1 broker builds its context and
+citation set from the retained v1 event projection.
+
+The mediator submits a terminal result using
+`POST /internal/v2/room-skill-tasks/{task_id}/complete` and the same lease
+header. The request carries `updateId`, `taskId`, `roomId`, `agentId`,
+`contextRevision`, `contextDigest` and `outcome`. A successful outcome has
+`status: succeeded`, `text`, `citations` and an optional
+[`agent-delegation.v1` request](https://github.com/thoughtkhoral/thought-khoral-contracts/releases/tag/n2n-room-v2.0.0).
+A failed outcome has `status: failed` and an approved execution failure
+code. The gateway computes the issued packet's digest and restricts
+citations to its source events before persisting a result. A success
+proposal containing U+0000 receives 422 because PostgreSQL JSONB cannot
+persist that value. The mediator can submit a content-free
+`execution_failed` result under the same live lease.
+
+The optional `THOUGHT_KHORAL_ROOM_SKILL_DELEGATION_JSON` grants a route
+with `roomId`, `sourceAgentId` and `targetAgentId`. The mediator must
+hold the parent task lease and the initiating human must have both
+skill grants. Only a human-rooted `request-summary` task can delegate
+its selected brief to `summarize-context`. A declined delegation yields
+`delegation_denied` in the private receipt while the parent result can
+commit independently. The gateway persists any accepted child, its
+request event, the parent terminal event and the receipt atomically.
+The child carries the parent, delegation request and source event IDs
+through dispatch and terminal events. Every child claim, context read
+and completion rechecks the inherited grants.
+
+An identical completion replay with the completing token and current
+grants returns the durable receipt, including after the lease expires.
+A delegation retry with a fresh outer update ID also returns that
+receipt when its four request fields and issued context digest match.
+The first parent result remains authoritative. Reusing its update ID
+with changed content or changing the delegation request returns a
+conflict.
+
 The gateway vendors the `thought-khoral-contracts` release `n2n-room-v1.0.3-slash-decisions` beneath
 `contracts/n2n.room.v1/`; it does not import the sibling repository or expose
 it as a Rust crate. `contracts/lock.json` records the release commit and a

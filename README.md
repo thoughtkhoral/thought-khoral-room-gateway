@@ -1,5 +1,39 @@
 # ThoughtKhoral room gateway
 
+## Implementation status
+
+The canonical broker contains the released Codex conversation consumer and
+the retained room interface. It also contains the opt-in Pi broker, which
+admits configured fixture humans, freezes public context and persists one
+shared reply per successful turn. The browser API uses
+`/api/room-text-turns/v1` and the workload API uses `/internal/room-text-turns/v1`.
+Apply migration `0008_room_text_turns.sql` to an existing database before
+enabling Pi with `THOUGHT_KHORAL_PI_ROOM_ADMISSION_JSON`. The original candidate
+`bbcd411` passed 60 tests against disposable PostgreSQL with migration 0008.
+[Project specifications](.ai/specs/README.md#current-applicability) · [Documentation index](docs/README.md)
+
+The room gateway supports room v2 negotiation, v1-compatible replay and a
+requester-scoped skill roster. Migrations 0009 through 0011 add governed
+invocations, leases, terminal receipts and bounded one-hop delegation.
+The December 8 packaged rehearsal exercised both projections.
+Use [.ai/specs/how/implementation.md](.ai/specs/how/implementation.md) for the room v2 protocol and database boundary.
+[Room v2 rehearsal](https://github.com/thoughtkhoral/thought-khoral-platform/blob/595fd84201a0a17b3097884db346a4406386a516/docs/room-v2-rehearsal-2026-12-08.md)
+
+[Project documentation](docs/README.md) · [Documentation requirements](.ai/specs/what/public-documentation.md)
+
+## Current workspace context — 2026-11-20
+
+Released-v1.1 defaults consumption is implemented and reviewed at local source `673294e66fed2b6e98d73e08cfe4a23a0e5e4d48`. It preserves both historical vendors and the dependency lock; full isolated-database verification passed 160 tests with one intentional external-agent ignore. This is component-source evidence, not assembled-stack/browser/provider acceptance.
+
+This checkout contains the reviewed released-v1.1 implementation. The
+maintainer authorized coordinated integration on 2026-11-23. Frozen component
+acceptance commits remain unchanged; packaged/browser/live gates remain open.
+
+Derived from the [local specification index](.ai/specs/README.md) and
+[root workspace authority](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md).
+The cited tests retain their original source identities; this documentation
+refresh adds no activation, publication or runtime acceptance.
+
 The local released-defaults transition consumes verified conversation v1.1.0
 at source `f1c8621` for resolved-settings validation. Its 156-file vendor and
 external lock anchor are checked by `released_defaults_pin_test`; retained v1.0
@@ -19,7 +53,8 @@ does not define the shared contract or provide the local platform composition.
 For the cross-project Codex conversation status and remaining gates, see the [shared status guide](https://github.com/thoughtkhoral/thought-khoral/blob/main/docs/codex-conversation-status.md).
 
 The reviewed Codex broker and defaults integration is on GitHub `main`; the
-v1.1 defaults artifact remains an unreleased candidate. The
+v1.1 artifact is now published. The retained candidate vendor is a separate
+historical synthetic input. The
 [current specification checkpoint](.ai/specs/README.md#current-verification-boundary--2026-11-19)
 retains the October synthetic evidence and the open Task 9 packaged-stack,
 rendered-browser, live-provider and release gates. Later native worker CI adds
@@ -138,9 +173,10 @@ catalog in five seconds, under current human authority. It accepts no query,
 works for a valid unused room, creates no stored rows, and returns the closed
 `ResolvedSettingsView` with `Cache-Control: no-store`. An unavailable pair or
 bridge returns `runtime_unavailable`; an explicit still-valid submitted pair
-continues to govern after only deployment defaults change. The endpoint uses
-the [unreleased v1.1 candidate lock](contracts/agent-conversation-v1.1-candidate/lock.json)
-beside the unchanged published vendor, as authorized by the
+continues to govern after only deployment defaults change. The endpoint now uses
+the [published v1.1 release lock](contracts/agent-conversation-v1.1/lock.json).
+The [historical candidate lock](contracts/agent-conversation-v1.1-candidate/lock.json)
+and published v1.0 vendor remain unchanged, as required by the
 [defaults-discovery amendment](.ai/specs/how/codex-room-participation.md#approved-defaults-discovery-amendment--2026-10-07).
 The candidate does not claim released interoperability. The
 `/internal/agent-conversations/v1` routes use admitted workload authentication

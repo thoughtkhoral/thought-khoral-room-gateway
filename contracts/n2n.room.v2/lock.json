@@ -1,0 +1,28 @@
+{
+  "contract": "n2n.room.v2",
+  "delegationProfile": "agent-delegation.v1",
+  "source": "https://github.com/thoughtkhoral/thought-khoral-contracts",
+  "tag": "n2n-room-v2.0.0",
+  "commit": "dc62294477dbcb0dfc6ad671911db7269d59c08a",
+  "archiveUrl": "https://github.com/thoughtkhoral/thought-khoral-contracts/releases/download/n2n-room-v2.0.0/thoughtkhoral-multi-agent-contracts-dc62294.tar.gz",
+  "archiveSha256": "a0fd477d00fff69431556adf51993b86c1ee00629cc43122d11f0ba3751be1f9",
+  "files": {
+    "fixtures/agent-delegation-v1/invalid/room-override.json": "a0c7c1eabd5cc0306f7bf3ca4c9e73bfa23a1a595047098117ba3b6436fcacd0",
+    "fixtures/agent-delegation-v1/valid/summary-request.json": "32d40deee8f0876e20bb256143d73972803a23c4f00930a7141df1c81432409d",
+    "fixtures/room-v2/events/invalid/delegation-with-human-actor.json": "019a918101446c16507fe4de2d4f312305cbe1158446d7419a5f0c097138f29a",
+    "fixtures/room-v2/events/invalid/delegation-with-partial-linkage.json": "b7e7e787f871a515035deb359b789b68549ab7ecffaa845cd4909bf26365412e",
+    "fixtures/room-v2/events/valid/delegated-failure.json": "7b1f454af78ed30f46b26cfe86d1a3b36e87d5fcdf914d8336a4763ca2cb3da9",
+    "fixtures/room-v2/events/valid/delegated-request.json": "99fe2bd588cb4a487b60cc4d83114fcc9baadf94a4a72e8ba12d41e89b3ccf5f",
+    "fixtures/room-v2/events/valid/delegated-success.json": "7882968947ea476822b9b3a34925a1a3aa7fca0f31e1b86d81b1f08d9f2cb7bc",
+    "fixtures/room-v2/events/valid/direct-request.json": "e3fb9f79a728060f1b5f09fadd4d38b67caf6937386f2b6908ff8badc6516e35",
+    "fixtures/room-v2/requests/invalid/invoke-with-v1-envelope.json": "1389f7fe70d89eb23fe59c15c7fdf63f1c577e44f10e9ed428720e6f24bbbddf",
+    "fixtures/room-v2/requests/valid/invoke.json": "eae169ebbf769a398b16e876523dbea2ef7b3e766b11a3d14a334f59974e3437",
+    "fixtures/room-v2/results/invalid/invoke-receipt-with-input.json": "753e2c9105f72685eb5a129be1e512542c5f6d653761614c884b11fe7585a1b5",
+    "fixtures/room-v2/results/valid/invoke-receipt.json": "8f92fa5454f4af2f37ab43da4c3c9506f4bd3f4487601542fe1e1b6a57327762",
+    "fixtures/room-v2/scenarios/delegation-bindings.json": "e1c0dc3ed345f4e1b0305dadc250860793929151451ee1dc3f27476cfdf5c621",
+    "schemas/agent-delegation-v1/delegation.schema.json": "ed4117bd562b90f2cf61fcb8933d7b2f6ac1e2c6d4068a0294f8f463ca6eaa19",
+    "schemas/room-v2/envelope.schema.json": "2a1ff9d328fe8576731144fe468867a87830904e713a8e4b2c9063c6b33c2fb5",
+    "schemas/room-v2/room-event.schema.json": "456160c45eeb855f4d96d5fd8a0748d467273d24a65bbd99901a7781e3289582",
+    "schemas/room-v2/rpc.schema.json": "2a7b4d533b88871053f6157aefa6bae0410b175f962c476243c6ffbd5a7bdfce"
+  }
+}

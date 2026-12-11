@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use uuid::Uuid;
 
+use crate::protocol::room_event_version;
+
 #[derive(Clone, Debug)]
 pub struct NewEvent {
     pub room_id: Uuid,
@@ -222,6 +224,10 @@ impl AgentTaskStore {
 }
 
 impl RoomEvent {
+    pub(crate) fn contract_version(&self) -> &'static str {
+        room_event_version(&self.event_type)
+    }
+
     pub fn to_wire_value(&self) -> Value {
         let mut actor = serde_json::json!({
             "id": self.actor_id,
@@ -231,7 +237,7 @@ impl RoomEvent {
             actor["displayName"] = serde_json::json!(display_name);
         }
         serde_json::json!({
-            "contractVersion": "n2n.room.v1",
+            "contractVersion": self.contract_version(),
             "requestId": self.request_id,
             "roomId": self.room_id,
             "occurredAt": self.occurred_at,
@@ -1007,7 +1013,7 @@ fn agent_task_from_row(row: PgRow) -> Result<AgentTaskRecord, StoreError> {
     })
 }
 
-fn room_event_from_row(row: PgRow) -> Result<RoomEvent, StoreError> {
+pub(crate) fn room_event_from_row(row: PgRow) -> Result<RoomEvent, StoreError> {
     Ok(RoomEvent {
         event_id: row.try_get("event_id")?,
         room_id: row.try_get("room_id")?,

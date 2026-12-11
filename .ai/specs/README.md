@@ -1,12 +1,58 @@
 # ThoughtKhoral room gateway specifications
 
+## Current applicability
+
+The released Codex broker and retained room interface are integrated. This
+source tree also includes the opt-in Pi fixture-room admission and durable
+text-turn APIs. Migration `0008_room_text_turns.sql` defines the task ledger.
+[Workspace source and acceptance map](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md)
+
+## Controlled room v2
+
+The room gateway supports room v2 negotiation, v1-compatible replay and a
+requester-scoped skill roster. Migrations 0009 through 0011 add governed
+invocations, leases, terminal receipts and bounded one-hop delegation.
+The December 8 packaged rehearsal exercised both projections.
+The [implementation How](how/implementation.md) describes the protocol and database boundary.
+[Room v2 rehearsal](https://github.com/thoughtkhoral/thought-khoral-platform/blob/595fd84201a0a17b3097884db346a4406386a516/docs/room-v2-rehearsal-2026-12-08.md)
+
+## Pi room text-turn candidate
+
+The broker owns admission, the public transcript snapshot, durable task
+reservations and the shared reply. Sixty tests passed against a disposable
+migrated database on candidate commit `bbcd411`.
+
+The browser API exposes admission, submission and task view. Only authorized
+fixture humans can reserve turns. Internal claims and results require
+distinct workload identity and lease binding. The broker excludes targeted
+and cross-room entries before handing the transcript to the mediator.
+[Broker service](../../src/room_text_turn_service.rs)
+
+## Current workspace state — 2026-11-20
+
+Released-v1.1 defaults consumption is implemented and reviewed at local source `673294e66fed2b6e98d73e08cfe4a23a0e5e4d48`. It preserves both historical vendors and the dependency lock; full isolated-database verification passed 160 tests with one intentional external-agent ignore. This is component-source evidence, not assembled-stack/browser/provider acceptance.
+
+This checkout contains the reviewed released-v1.1 implementation. The
+maintainer authorized coordinated integration on 2026-11-23. Frozen component
+acceptance commits remain unchanged; packaged/browser/live gates remain open.
+
+- [How: released defaults consumption](how/released-defaults-consumption.md)
+
+See the [root workspace authority](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/how/workspace-state.md) for exact source/release
+identities, preserved source snapshots and remaining gates. Documentation-only
+HEADs are not substitutions for frozen acceptance commits. Earlier dated
+checkpoints retain their historical evidence; no runtime suite was rerun for
+this prose refresh.
+
 Parent requirements in the ThoughtKhoral root `.ai/specs/` apply here. This project may diverge only through an accepted local decision record that identifies the overridden parent rule and its consequences.
 
 See the [root specification index](https://github.com/thoughtkhoral/thought-khoral/blob/main/.ai/specs/README.md).
 
 For the coordinated Codex conversation status across all projects, see the [shared status guide](https://github.com/thoughtkhoral/thought-khoral/blob/main/docs/codex-conversation-status.md).
 
-## Current verification boundary — 2026-11-19
+<a id="current-verification-boundary--2026-11-19"></a>
+
+## Historical verification boundary — 2026-11-19
 
 The reviewed conversation broker and defaults-discovery implementation is on
 GitHub `main`. Its defaults endpoint consumes the unreleased v1.1 candidate
