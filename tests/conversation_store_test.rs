@@ -317,6 +317,131 @@ fn policy_requires_allowed_defaults_and_can_only_lower_caps() {
     assert!(invalid.validate().is_err());
 }
 
+fn fixture_policy(room: Uuid, human: &Actor, first: &Value, next: &Value) -> Value {
+    let mut value = serde_json::to_value(policy()).unwrap();
+    let turn = |request: &Value, mode: &str| {
+        json!({
+            "promptSha256": format!("{:x}", Sha256::digest(request["text"].as_str().unwrap())),
+            "mode": mode,
+            "model": "model-a",
+            "reasoningEffort": "medium"
+        })
+    };
+    value["fixtureScope"] = json!({
+        "roomId": room,
+        "requesterId": human.id,
+        "turns": [turn(first, "new"), turn(next, "continue")]
+    });
+    value
+}
+
+#[tokio::test]
+async fn fixture_scope_admits_only_the_ordered_approved_turns() {
+    let pool = database().await;
+    let room = Uuid::new_v4();
+    let human = actor();
+    let first = request(room);
+    let mut next = request(room);
+    next["text"] = json!("@codex-agent Continue with the approved fixture.");
+    let store = ConversationStore::new(pool.clone())
+        .with_policy(serde_json::from_value(fixture_policy(room, &human, &first, &next)).unwrap())
+        .unwrap();
+
+    let other_room = Uuid::new_v4();
+    let mut wrong_room = first.clone();
+    wrong_room["roomId"] = json!(other_room);
+    let mut wrong_settings = first.clone();
+    wrong_settings["settings"] = json!({
+        "model": "model-a", "reasoningEffort": "low", "catalogRevision": "catalog-1"
+    });
+    let mut extra_mention = first.clone();
+    extra_mention["mentions"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "type": "participant", "id": Uuid::new_v4(), "token": "other-human"
+        }));
+    for unapproved in [&wrong_room, &wrong_settings, &extra_mention, &next] {
+        assert_eq!(
+            reserve(&store, &human, unapproved).await,
+            Err(ConversationError::Forbidden)
+        );
+    }
+    assert_eq!(
+        reserve(&store, &actor(), &first).await,
+        Err(ConversationError::Forbidden)
+    );
+    assert!(events_after(&pool, room, 0).await.unwrap().is_empty());
+    assert!(events_after(&pool, other_room, 0).await.unwrap().is_empty());
+
+    let baseline = reserve(&store, &human, &first).await.unwrap();
+    assert_eq!(reserve(&store, &human, &first).await.unwrap(), baseline);
+    seed_ready(&pool, &baseline, "ready").await;
+    next["conversation"] = json!({
+        "mode": "continue", "id": baseline["conversationId"], "generation": baseline["generation"]
+    });
+    assert_eq!(
+        reserve(&store, &human, &next).await,
+        Err(ConversationError::Forbidden)
+    );
+    sqlx::query("UPDATE conversation_tasks SET state='completed' WHERE task_id=$1")
+        .bind(Uuid::parse_str(baseline["taskId"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut wrong_mode = next.clone();
+    wrong_mode["conversation"] = json!({"mode": "new"});
+    assert_eq!(
+        reserve(&store, &human, &wrong_mode).await,
+        Err(ConversationError::Forbidden)
+    );
+    let continuation = reserve(&store, &human, &next).await.unwrap();
+    assert_eq!(continuation["conversationId"], baseline["conversationId"]);
+    seed_ready(&pool, &continuation, "ready").await;
+    sqlx::query("UPDATE conversation_tasks SET state='completed' WHERE task_id=$1")
+        .bind(Uuid::parse_str(continuation["taskId"].as_str().unwrap()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut extra = next.clone();
+    extra["requestId"] = json!(Uuid::new_v4());
+    assert_eq!(
+        reserve(&store, &human, &extra).await,
+        Err(ConversationError::Forbidden)
+    );
+    assert_eq!(events_after(&pool, room, 0).await.unwrap().len(), 2);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM conversation_tasks WHERE room_id=$1")
+            .bind(room)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn fixture_scope_rejects_invalid_configuration() {
+    let room = Uuid::new_v4();
+    let human = actor();
+    let first = request(room);
+    let mut value = fixture_policy(room, &human, &first, &first);
+    let valid = |value: Value| {
+        serde_json::from_value::<ConversationPolicy>(value)
+            .unwrap()
+            .validate()
+    };
+    assert!(valid(value.clone()).is_ok());
+    value["fixtureScope"]["turns"][0]["promptSha256"] = json!("invalid");
+    assert!(valid(value).is_err());
+    let mut value = fixture_policy(room, &human, &first, &first);
+    value["fixtureScope"]["turns"][0]["model"] = json!("unapproved");
+    assert!(valid(value).is_err());
+    let mut value = fixture_policy(room, &human, &first, &first);
+    value["enabled"] = json!(false);
+    assert!(valid(value).is_err());
+}
+
 #[tokio::test]
 async fn omitted_mode_continues_ready_generation_with_unadvanced_cursor() {
     let pool = database().await;

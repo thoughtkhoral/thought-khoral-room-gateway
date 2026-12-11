@@ -22,6 +22,34 @@ pub struct ConversationModel {
     pub id: String,
     pub reasoning_efforts: Vec<String>,
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConversationFixtureScope {
+    room_id: Uuid,
+    requester_id: Uuid,
+    turns: Vec<FixtureTurn>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct FixtureTurn {
+    prompt_sha256: String,
+    mode: String,
+    model: String,
+    reasoning_effort: String,
+}
+
+impl FixtureTurn {
+    fn matches(&self, prompt_sha256: &str, mode: &str, settings: &Value, catalog: &str) -> bool {
+        self.prompt_sha256 == prompt_sha256
+            && self.mode == mode
+            && settings["model"] == self.model
+            && settings["reasoningEffort"] == self.reasoning_effort
+            && settings["catalogRevision"] == catalog
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct ConversationPolicy {
@@ -36,6 +64,8 @@ pub struct ConversationPolicy {
     pub max_records: usize,
     pub turn_deadline_seconds: i64,
     pub interrupt_grace_seconds: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixture_scope: Option<ConversationFixtureScope>,
 }
 impl Default for ConversationPolicy {
     fn default() -> Self {
@@ -51,6 +81,7 @@ impl Default for ConversationPolicy {
             max_records: 2000,
             turn_deadline_seconds: 180,
             interrupt_grace_seconds: 5,
+            fixture_scope: None,
         }
     }
 }
@@ -63,6 +94,7 @@ impl ConversationPolicy {
             || self.max_records > 2000
             || !(1..=180).contains(&self.turn_deadline_seconds)
             || !(1..=5).contains(&self.interrupt_grace_seconds)
+            || (!self.enabled && self.fixture_scope.is_some())
         {
             return Err(ConversationError::InvalidTaskInput);
         }
@@ -98,7 +130,33 @@ impl ConversationPolicy {
                 return Err(ConversationError::InvalidTaskInput);
             }
         }
-        self.resolve_settings(None).map(|_| ())
+        self.resolve_settings(None)?;
+        if let Some(scope) = &self.fixture_scope {
+            if scope.room_id.is_nil()
+                || scope.requester_id.is_nil()
+                || !(1..=4).contains(&scope.turns.len())
+                || scope.turns[0].mode != "new"
+            {
+                return Err(ConversationError::InvalidTaskInput);
+            }
+            for turn in &scope.turns {
+                if !matches!(turn.mode.as_str(), "new" | "continue")
+                    || turn.prompt_sha256.len() != 64
+                    || !turn
+                        .prompt_sha256
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                {
+                    return Err(ConversationError::InvalidTaskInput);
+                }
+                self.resolve_settings(Some(&json!({
+                    "model": turn.model,
+                    "reasoningEffort": turn.reasoning_effort,
+                    "catalogRevision": self.catalog_revision
+                })))?;
+            }
+        }
+        Ok(())
     }
     pub(crate) fn resolve_settings(
         &self,
@@ -182,6 +240,14 @@ impl ConversationStore {
         let request = validate_turn_request(request)?;
         let room = uuid_field(&request, "roomId")?;
         let request_id = uuid_field(&request, "requestId")?;
+        if self
+            .policy
+            .fixture_scope
+            .as_ref()
+            .is_some_and(|scope| scope.room_id != room || scope.requester_id != actor.id)
+        {
+            return Err(ConversationError::Forbidden);
+        }
         let fingerprint =
             json!({"method":"agent-conversation.turn","requesterId":actor.id,"intent":request});
         let mut tx = self.pool.begin().await?;
@@ -265,6 +331,19 @@ impl ConversationStore {
         let settings = self
             .policy
             .resolve_settings(request.get("settings").or(shared.as_ref()))?;
+        if let Some(scope) = &self.policy.fixture_scope {
+            let index = self.fixture_history(&mut tx, scope, None).await?;
+            let expected = scope.turns.get(index).ok_or(ConversationError::Forbidden)?;
+            let prompt = request["text"]
+                .as_str()
+                .ok_or(ConversationError::Forbidden)?;
+            let digest = format!("{:x}", Sha256::digest(prompt.as_bytes()));
+            if !fixture_mentions_match(&request["mentions"])
+                || !expected.matches(&digest, mode, &settings, &self.policy.catalog_revision)
+            {
+                return Err(ConversationError::Forbidden);
+            }
+        }
         if let Some(catalog) = catalog {
             tokio::time::timeout(
                 std::time::Duration::from_secs(5),
@@ -410,7 +489,21 @@ impl ConversationStore {
         for _ in 0..100 {
             let mut tx = self.pool.begin().await?;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('agent-conversations:claim:codex',0))").execute(&mut *tx).await?;
-            let candidate=sqlx::query("SELECT task_id,room_id FROM conversation_tasks WHERE agent_id=$1 AND (state='reserved' OR (state='running' AND (lease_expires_at<=CURRENT_TIMESTAMP OR expires_at<=CURRENT_TIMESTAMP OR authorization_expires_at<=CURRENT_TIMESTAMP))) ORDER BY created_at,task_id LIMIT 1").bind(CODEX_AGENT_ID).fetch_optional(&mut *tx).await?;
+            let scope = self.policy.fixture_scope.as_ref();
+            let candidate = sqlx::query(
+                "SELECT task_id,room_id FROM conversation_tasks
+                 WHERE agent_id=$1 AND ($2::uuid IS NULL OR room_id=$2)
+                   AND ($3::uuid IS NULL OR requester_id=$3)
+                   AND (state='reserved' OR (state='running' AND
+                        (lease_expires_at<=CURRENT_TIMESTAMP OR expires_at<=CURRENT_TIMESTAMP
+                         OR authorization_expires_at<=CURRENT_TIMESTAMP)))
+                 ORDER BY created_at,task_id LIMIT 1",
+            )
+            .bind(CODEX_AGENT_ID)
+            .bind(scope.map(|scope| scope.room_id))
+            .bind(scope.map(|scope| scope.requester_id))
+            .fetch_optional(&mut *tx)
+            .await?;
             let Some(candidate) = candidate else {
                 return Ok(None);
             };
@@ -420,6 +513,10 @@ impl ConversationStore {
                 fail_task(&mut tx, &row, error).await?;
                 tx.commit().await?;
                 continue;
+            }
+            if let Some(scope) = scope {
+                self.fixture_history(&mut tx, scope, Some(row.try_get("context_revision")?))
+                    .await?;
             }
             let token = Uuid::new_v4();
             let deadline: DateTime<Utc> = row.try_get("expires_at")?;
@@ -436,6 +533,57 @@ impl ConversationStore {
             return Ok(Some(json!({"packet":packet,"leaseToken":token})));
         }
         Ok(None)
+    }
+
+    // Both reservation and claim hold the room lock, so two requests cannot consume one step.
+    async fn fixture_history(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        scope: &ConversationFixtureScope,
+        claiming_revision: Option<i64>,
+    ) -> Result<usize, ConversationError> {
+        let rows = sqlx::query(
+            "SELECT t.requester_id,t.context_revision,t.state,t.selected_settings,
+                    t.frozen_input #>> '{conversation,mode}' AS mode,
+                    encode(sha256(convert_to(e.payload->>'text','UTF8')),'hex') AS prompt_sha256,
+                    e.payload->'mentions' AS mentions
+             FROM conversation_tasks t
+             JOIN room_events e ON e.room_id=t.room_id AND e.event_id=t.trigger_event_id
+             WHERE t.room_id=$1 AND t.agent_id=$2
+               AND ($3::bigint IS NULL OR t.context_revision<=$3)
+             ORDER BY t.context_revision LIMIT $4",
+        )
+        .bind(scope.room_id)
+        .bind(CODEX_AGENT_ID)
+        .bind(claiming_revision)
+        .bind(scope.turns.len() as i64 + 1)
+        .fetch_all(&mut **tx)
+        .await?;
+        if rows.len() > scope.turns.len() {
+            return Err(ConversationError::Forbidden);
+        }
+        for (row, approved) in rows.iter().zip(&scope.turns) {
+            let revision: i64 = row.try_get("context_revision")?;
+            let state: &str = row.try_get("state")?;
+            let expected_state = if Some(revision) == claiming_revision {
+                "reserved"
+            } else {
+                "completed"
+            };
+            if row.try_get::<Uuid, _>("requester_id")? != scope.requester_id
+                || state != expected_state
+                || !fixture_mentions_match(&row.try_get("mentions")?)
+                || !approved.matches(
+                    row.try_get("prompt_sha256")?,
+                    row.try_get("mode")?,
+                    &row.try_get("selected_settings")?,
+                    &self.policy.catalog_revision,
+                )
+            {
+                return Err(ConversationError::Forbidden);
+            }
+        }
+        Ok(rows.len())
     }
 
     fn task_authority(
@@ -814,6 +962,11 @@ fn validate_metadata(
 fn optional_json(value: &Value) -> Option<&Value> {
     (!value.is_null()).then_some(value)
 }
+
+fn fixture_mentions_match(mentions: &Value) -> bool {
+    mentions == &json!([{"type": "participant", "id": CODEX_AGENT_ID, "token": "codex-agent"}])
+}
+
 async fn task_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     task: Uuid,

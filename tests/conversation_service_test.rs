@@ -2,6 +2,7 @@ mod support;
 
 use chrono::Utc;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::Row;
 use std::{future::Future, pin::Pin, sync::Arc};
 use support::{AUDIENCE, BROWSER_ORIGIN, TestServer, TokenOptions};
@@ -129,6 +130,70 @@ async fn claim(server: &TestServer) -> Value {
     assert_eq!(result.0, 200, "{}", result.1);
     result.1
 }
+
+#[tokio::test]
+async fn scoped_claim_ignores_foreign_rooms_and_rejects_off_script_reservations() {
+    let server = server().await;
+    let room = Uuid::new_v4();
+    let actor = Uuid::new_v4();
+    let token = server.token(actor, "human");
+    let approved = turn(room);
+    let another_room = turn(Uuid::new_v4());
+    let submit = |input| {
+        post(
+            &server,
+            "/api/agent-conversations/v1/turns",
+            &token,
+            &[],
+            input,
+        )
+    };
+    let foreign = submit(&another_room).await;
+    assert_eq!(foreign.0, 202, "{}", foreign.1);
+
+    let configure_scope = |allowed: &Value| {
+        let mut value = serde_json::to_value(policy()).unwrap();
+        value["fixtureScope"] = json!({
+            "roomId": room,
+            "requesterId": actor,
+            "turns": [{
+                "promptSha256": format!("{:x}", Sha256::digest(allowed["text"].as_str().unwrap())),
+                "mode": "new", "model": "model-a", "reasoningEffort": "medium"
+            }]
+        });
+        server.state.configure_conversations(
+            serde_json::from_value(value).unwrap(),
+            Some(Arc::new(TestCatalog)),
+        )
+    };
+    configure_scope(&approved).await.unwrap();
+    let workload_token = workload(&server);
+    let claim_request = json!({"agentId": CODEX_AGENT_ID, "leaseOwner": "test-mediator"});
+    let try_claim = || {
+        post(
+            &server,
+            "/internal/agent-conversations/v1/claim",
+            &workload_token,
+            &[],
+            &claim_request,
+        )
+    };
+    assert_eq!(try_claim().await.0, 204);
+
+    let expected = submit(&approved).await;
+    assert_eq!(expected.0, 202, "{}", expected.1);
+    let mut different = approved.clone();
+    different["text"] = json!("@codex-agent A different fixture prompt");
+    configure_scope(&different).await.unwrap();
+    assert_eq!(try_claim().await.0, 403);
+
+    configure_scope(&approved).await.unwrap();
+    assert_eq!(
+        claim(&server).await["packet"]["taskId"],
+        expected.1["taskId"]
+    );
+}
+
 fn completion(packet: &Value) -> Value {
     json!({"profileVersion":PROFILE_VERSION,"updateId":Uuid::new_v4(),"ordinal":1,"taskId":packet["taskId"],"generation":packet["conversation"]["generation"],"contextDigest":packet["context"]["digest"],"kind":"completed","data":{"kind":"conversation-reply.v1","conversationId":packet["conversation"]["id"],"generation":packet["conversation"]["generation"],"assistantText":"Maya proposed green.","consumedRevision":packet["context"]["revision"],"contextDigest":packet["context"]["digest"],"citations":[],"effectiveSettings":null,"usage":null}})
 }
