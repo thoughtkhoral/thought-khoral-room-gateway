@@ -115,6 +115,19 @@ settings must match the current catalog revision and an allowed pair; omission
 uses current configured defaults. Stored replay is compared before resolving
 these mutable defaults.
 
+For an isolated live fixture, an enabled policy can supply `fixtureScope`
+with `roomId`, `requesterId`, and one to four ordered `turns`. Each closed
+entry specifies `promptSha256` (lowercase hex for the exact UTF-8 submitted
+text), `mode` (`new` or `continue`), `model`, and `reasoningEffort`. The first
+entry starts a new conversation. Each pair must be admitted by the same
+policy. The trigger uses only the canonical Codex participant mention.
+Under the room lock, the broker admits a new reservation only if the room,
+authenticated requester, completed prefix, and resolved next case match the
+scope. The mediator claim also validates stored trigger evidence and the
+approved prefix before granting a lease. An identical request still replays
+its acceptance without reserving new work. The fixture uses a dedicated empty
+database and the scope is omitted from the restored local configuration.
+
 Optional lower bounds are `maxContextBytes` (default 1,048,576), `maxRecords`
 (default 2,000 transcript entries plus native-reply bindings),
 `turnDeadlineSeconds` (default 180) and `interruptGraceSeconds` (default 5).

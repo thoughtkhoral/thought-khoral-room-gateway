@@ -158,6 +158,13 @@ Conversation policy defaults to disabled. `THOUGHT_KHORAL_CODEX_POLICY_JSON`
 parses the closed deployment policy described in the governing design. An
 enabled policy requires reviewed policy, guidance and catalog revisions plus
 allowed model/effort pairs and defaults. Configuration errors fail startup.
+An isolated live fixture can also require `fixtureScope` with `roomId`,
+`requesterId`, and an ordered `turns` list. Each entry binds the SHA-256 of
+the UTF-8 trigger text (`promptSha256`), conversation `mode`, `model`, and
+`reasoningEffort`. The broker checks the next case before writing any prompt
+or task, and rechecks stored tasks before the mediator can claim them. Each
+earlier case must have completed before the next case can run. Regular room
+messages and deployments without a fixture scope follow their existing paths.
 The separate `/api/agent-conversations/v1` browser routes now accept turns and
 expose conversation, task and mediated catalog views. The additive
 `GET /api/agent-conversations/v1/rooms/{roomId}/agents/{agentId}/defaults`
